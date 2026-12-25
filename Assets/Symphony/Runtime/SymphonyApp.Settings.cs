@@ -23,7 +23,7 @@ namespace SymphonyVR.Runtime
         private void ShowSettings()
         {
             Page("menu.settings", ShowMain,
-                Item("settings.sound", ShowSoundSettings), Item("settings.picture", ShowPictureSettings), Item("settings.kit", ShowKitSettings), Item("settings.keys", () => ShowKeys("")),
+                Item("settings.sound", ShowSoundSettings), Item("settings.picture", ShowPictureSettings), Item("settings.kit", ShowKitSettings), Item("settings.keys", () => ShowKeys("")), Item("menu.tools", ShowTools),
                 Switch(() => Text["settings.language"], () => { Profile.Language = Profile.Language == "en" ? "ru" : "en"; LoadLanguage(); }, ShowSettings),
                 Item("settings.reset", () => Ask("settings.reset", Text["settings.reset.ask"], () => { store.Delete(); Profile = new PlayerProfile(); LoadLanguage(); Commit(ShowSettings); }, ShowSettings)));
         }
@@ -99,12 +99,12 @@ namespace SymphonyVR.Runtime
         private void ShowTools()
         {
             mode = Mode.Menu;
-            goBack = ShowMain;
+            goBack = ShowSettings;
             var items = new List<MenuItem>();
             if (!Hands.HeadsetActive && !Application.isMobilePlatform) items.Add(Item("menu.lab", StartLab));
             items.Add(Item("menu.sandbox", () => ShowSandbox("")));
             items.Add(Item("menu.diagnostics", StartDiagnostics));
-            items.Add(Item("menu.back", ShowMain));
+            items.Add(Item("menu.back", ShowSettings));
             Screen.ShowMenu(Text["menu.tools"], Text["tools.hint"], items);
         }
 

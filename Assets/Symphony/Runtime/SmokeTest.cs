@@ -13,7 +13,7 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|look. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Это робот, а не игрок: его точность не говорит об удобстве игры.
@@ -53,10 +53,12 @@ namespace SymphonyVR.Runtime
             app = FindFirstObjectByType<SymphonyApp>();
             yield return new WaitForSecondsRealtime(1);
             string[] args = Environment.GetCommandLineArgs();
+            app.Stage.KeepSharp = args.Contains("-photo");
             int at = Array.IndexOf(args, "-part");
             part = at >= 0 && at + 1 < args.Length ? args[at + 1] : "song";
             if (part == "modes") { yield return Modes(); Finish(); yield break; }
             if (part == "create") { yield return Create(); Finish(); yield break; }
+            if (part == "look") { yield return Look(); Finish(); yield break; }
             yield return Shot("01-menu");
             yield return Choose("menu.play");
             yield return Shot("02-songs");
@@ -126,16 +128,17 @@ namespace SymphonyVR.Runtime
             yield return Shot("30-daily");
 
             app.ShowMain();
+            yield return Choose("menu.settings");
             yield return Choose("menu.tools");
+            yield return Shot("15-tools");
             yield return Choose("menu.lab");
             Check(app.Lab.IsOpen, "Лаборатория не открылась.");
             StrikePad pad = app.Stage.Pads.First(p => p.Instrument == InstrumentIds.Snare);
             app.Lab.ToggleRecording();
-            for (int i = 0; i < 120; i++) // три взмаха по малому барабану
+            for (double from = Time.realtimeSinceStartupAsDouble, t = 0; t < 2.4; t = Time.realtimeSinceStartupAsDouble - from) // три взмаха по малому барабану
             {
-                double t = i / 60.0;
-                app.Lab.Place(1, StickTrajectory.Swing(pad, t % 0.6, 0.3, 0.25, 3).ToUnity());
-                yield return new WaitForSecondsRealtime(1 / 60f);
+                app.Lab.Place(1, StickTrajectory.Swing(pad, t % 0.8, 0.4, 0.25, 2).ToUnity());
+                yield return null;
             }
             app.Lab.ToggleRecording();
             Check(app.Lab.Take.Hits.Count >= 2, "Лаборатория не распознала удары: " + app.Lab.Take.Hits.Count);
@@ -147,7 +150,7 @@ namespace SymphonyVR.Runtime
             yield return Shot("18-lab");
             app.Lab.Exit();
 
-            foreach (string key in new[] { "menu.challenges", "menu.concert", "menu.progress", "menu.settings", "menu.tools", "menu.about" })
+            foreach (string key in new[] { "menu.challenges", "menu.concert", "menu.progress", "menu.settings", "menu.about" })
             {
                 app.ShowMain();
                 yield return Choose(key);
@@ -277,16 +280,43 @@ namespace SymphonyVR.Runtime
             yield return Tap(Key.Enter);
         }
 
-        private IEnumerator Play(bool full)
+        /// <summary>Снимки площадок для документов и сайта: меню, игра и пауза без меню на каждой.</summary>
+        private IEnumerator Look()
         {
+            IReadOnlyList<DemoSong> songs = DemoSong.CreateAll();
+            for (int i = 0; i < StageModel.Venues.Length; i++)
+            {
+                string venue = StageModel.Venues[i];
+                app.Profile.Venue = venue;
+                app.ShowMain();
+                yield return new WaitForSecondsRealtime(1.2f);
+                yield return Shot("look-" + venue + "-menu");
+                yield return Choose("menu.play");
+                for (int k = 0; k < i * 2; k++) yield return Tap(Key.DownArrow, 0.02f);
+                yield return Tap(Key.Enter);
+                yield return Tap(Key.Enter);
+                yield return WaitFor(() => app.IsPlaying, 20);
+                int from = frames.Count;
+                yield return Play(false, 16, "look-" + venue);
+                List<double> own = frames.Skip(from).OrderBy(f => f).Select(f => (double)f).ToList();
+                if (own.Count > 0) venueFrames += string.Format(CultureInfo.InvariantCulture, "{0}: median {1:F2} ms, p95 {2:F2} ms, scale {3:F1}; ", venue, own[own.Count / 2] * 1000, own[own.Count * 95 / 100] * 1000, app.Stage.PictureScale);
+                yield return Tap(Key.Escape);
+                yield return Choose("pause.exit");
+            }
+        }
+
+        private IEnumerator Play(bool full, double until = double.MaxValue, string series = null)
+        {
+            double nextShot = 6;
             if (!app.IsPlaying) yield break;
             IReadOnlyList<BeatmapNote> notes = app.CurrentMap.Notes;
             int next = 0;
             bool shot = false, paused = false;
             double worstSync = 0;
-            while (app.IsPlaying)
+            while (app.IsPlaying && app.Audio.Clock.Position < until)
             {
                 double now = app.Audio.Clock.Position;
+                if (series != null && now > nextShot) { yield return Shot(series + "-" + nextShot); nextShot += 3.4; }
                 bool changed = false;
                 foreach (Key key in held.Where(k => k.Value <= now).Select(k => k.Key).ToList()) { held.Remove(key); changed = true; }
                 for (; next < notes.Count && notes[next].Time <= now; next++)
@@ -295,7 +325,7 @@ namespace SymphonyVR.Runtime
                     changed = true;
                 }
                 if (changed) Send();
-                if (full) frames.Add(Time.unscaledDeltaTime);
+                if (full || series != null) frames.Add(Time.unscaledDeltaTime);
                 if (now > 1 && now < app.CurrentMap.Duration - 1 && app.Audio.MusicPlaying)
                     worstSync = Math.Max(worstSync, Math.Abs(app.Audio.MusicSamplePosition - now));
                 if (full && !shot && now > app.CurrentMap.Duration * 0.4) { shot = true; yield return Shot("04-game"); }
@@ -315,6 +345,7 @@ namespace SymphonyVR.Runtime
         }
 
         private double sync;
+        private string venueFrames = "";
 
         private void Send()
         {
@@ -359,6 +390,7 @@ namespace SymphonyVR.Runtime
                 r == null ? "result: none" : string.Format(CultureInfo.InvariantCulture, "result: perfect {0}, good {1}, miss {2}, extra {3}, score {4}, mean error {5:F1} ms", r.Perfect, r.Good, r.Miss, r.ExtraHits, r.Score, r.MeanErrorMs),
                 string.Format(CultureInfo.InvariantCulture, "sync: worst {0:F1} ms, resyncs {1}", sync * 1000, app.Audio.Resyncs),
                 string.Format(CultureInfo.InvariantCulture, "frames: {0}, median {1:F2} ms, p95 {2:F2} ms, p99 {3:F2} ms, max {4:F2} ms", frames.Count, At(0.5), At(0.95), At(0.99), At(1)),
+                "venues: " + venueFrames,
                 "errors: " + errors.Count
             };
             lines.AddRange(errors);

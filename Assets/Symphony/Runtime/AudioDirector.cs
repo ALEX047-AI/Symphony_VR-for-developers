@@ -20,6 +20,10 @@ namespace SymphonyVR.Runtime
         private AudioSource music;
         private AudioSource[] voices;
         private int nextVoice;
+        private AudioSource ui, hall;
+        private AudioClip moveSound, pressSound, applause;
+        private Task<float[]> applauseTask;
+        private AudioReverbZone room;
 
         public MusicClock Clock { get; private set; }
         public int Resyncs => time.Resyncs;
@@ -39,7 +43,36 @@ namespace SymphonyVR.Runtime
             voices = new AudioSource[Voices];
             for (int i = 0; i < Voices; i++) voices[i] = CreateSource("Voice " + i, 0.6f);
             foreach (string id in InstrumentIds.Basic) drums[id] = CreateClip(id, SoundSynth.Drum(id));
+            // Отзвук площадки слышен только на ударных и зрителях: музыка уже сведена.
+            room = gameObject.AddComponent<AudioReverbZone>();
+            room.minDistance = 40;
+            room.maxDistance = 80;
+            music.reverbZoneMix = 0;
+            ui = CreateSource("Interface", 0);
+            ui.reverbZoneMix = 0;
+            hall = CreateSource("Audience", 0);
+            moveSound = CreateClip("move", SoundSynth.Ui(false));
+            pressSound = CreateClip("press", SoundSynth.Ui(true));
+            applauseTask = Task.Run(() => SoundSynth.Applause(4.5));
+            SetVenue("arena");
             time.Update(AudioSettings.dspTime, Time.realtimeSinceStartupAsDouble);
+        }
+
+        /// <summary>Акустика площадки: арена гулкая, зал тёплый, студия почти сухая.</summary>
+        public void SetVenue(string venue)
+        {
+            room.reverbPreset = venue == "hall" ? AudioReverbPreset.Concerthall : venue == "studio" ? AudioReverbPreset.Livingroom : AudioReverbPreset.Arena;
+            float mix = venue == "hall" ? 0.5f : venue == "studio" ? 0.35f : 0.42f;
+            foreach (AudioSource voice in voices) voice.reverbZoneMix = mix;
+        }
+
+        public void PlayUi(bool press) => ui.PlayOneShot(press ? pressSound : moveSound, press ? 0.3f : 0.16f);
+
+        /// <param name="strength">От 0 до 1: громкость зависит от точности исполнения.</param>
+        public void PlayApplause(float strength)
+        {
+            if (applause == null) applause = CreateClip("applause", applauseTask.GetAwaiter().GetResult());
+            hall.PlayOneShot(applause, 0.55f * strength);
         }
 
         /// <summary>Вызывается первым в кадре, до обработки ввода.</summary>

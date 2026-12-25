@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using SymphonyVR.Core;
 using UnityEngine;
 
@@ -23,7 +24,13 @@ namespace SymphonyVR.Runtime
         private double speed = 1;
         private int fromBar, toBar, repeats = 4;
 
-        private MenuItem Item(string key, Action run) => new MenuItem(() => Text[key], run);
+        // Значок и пояснение находятся по ключу строки: menu.play — значок play, текст hint.play.
+        private MenuItem Item(string key, Action run)
+        {
+            string name = key.StartsWith("menu.") ? key.Substring(5) : "";
+            return new MenuItem(() => Text[key], run) { Icon = Icons.Has(name) ? name : "", Hint = Text.Has("hint." + name) ? Text["hint." + name] : "" };
+        }
+
         private MenuItem Choice(Func<string> label, Action<int> side) => new MenuItem(label, null, side);
         private static T Turn<T>(IReadOnlyList<T> list, T value, int side) => list[(list.ToList().IndexOf(value) + side + list.Count) % list.Count];
 
@@ -50,31 +57,34 @@ namespace SymphonyVR.Runtime
             if (!Application.isMobilePlatform && !Hands.HeadsetActive) items.Add(Item("menu.create", ShowCreate));
             items.Add(Item("menu.progress", ShowProgressScreen));
             items.Add(Item("menu.settings", ShowSettings));
-            items.Add(Item("menu.tools", ShowTools));
             items.Add(Item("menu.about", () => { ShowInfo("menu.about", Text.Format("about", Application.version), ShowMain); Screen.ShowPicture(Logo, ""); }));
             if (!Application.isMobilePlatform) items.Add(Item("menu.quit", Application.Quit));
-            Screen.ShowMenu(Text["title"], Text["menu.hint"], items);
-            Screen.ShowPicture(Logo, "");
+            Screen.Footer = Text["menu.hint"];
+            Screen.ShowMenu(Text["title"], "", items, -1, null, true);
         }
 
+        private const int CoverSize = 256;
         private Texture2D logo;
+        private readonly Dictionary<string, Task<byte[]>> coverTasks = new Dictionary<string, Task<byte[]>>();
+        private static string CoverKey(Beatmap map) => map.TrackId + "/" + map.Notes.Count;
         private readonly Dictionary<string, Texture2D> covers = new Dictionary<string, Texture2D>();
         private Texture2D Logo => logo != null ? logo : logo = Picture(CoverArt.Logo(256), 256);
 
         private static Texture2D Picture(byte[] pixels, int size)
         {
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            texture.LoadRawTextureData(pixels);
-            texture.Apply(false, true);
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear };
+            texture.SetPixelData(pixels, 0);
+            texture.Apply(true, true);
             return texture;
         }
 
         /// <summary>Обложка рисуется по нотам карты и хранится до изменения их числа.</summary>
         private Texture2D Cover(Beatmap map)
         {
-            string key = map.TrackId + "/" + map.Notes.Count;
-            if (!covers.TryGetValue(key, out Texture2D texture)) covers[key] = texture = Picture(CoverArt.Cover(map, 232), 232);
-            return texture;
+            string key = CoverKey(map);
+            if (covers.TryGetValue(key, out Texture2D texture)) return texture;
+            byte[] pixels = coverTasks.TryGetValue(key, out Task<byte[]> task) ? task.GetAwaiter().GetResult() : CoverArt.Cover(map, CoverSize);
+            return covers[key] = Picture(pixels, CoverSize);
         }
 
         private void ShowInfo(string title, string text, Action back)
@@ -93,13 +103,18 @@ namespace SymphonyVR.Runtime
 
         private void ShowProgressScreen()
         {
-            string text = Text.Format("progress.body", Profile.History.Count, Profile.Best.Count, Profile.Lessons.Count, Lesson.All().Count,
-                Profile.Challenges.Count, Challenge.All().Count, Profile.BestConcert);
+            var figures = new List<(string, string)>
+            {
+                (Profile.History.Count.ToString(), Text["tile.played"]), (Profile.Lessons.Count + " / " + Lesson.All().Count, Text["menu.training"]),
+                (Challenge.All().Count(c => Profile.Challenges.Contains(c.Id)) + " / " + Challenge.All().Count, Text["menu.challenges"]), (Points(Profile.BestConcert), Text["tile.concert"])
+            };
+            string text = Text[Profile.History.Count == 0 ? "progress.empty" : "progress.recent"];
             foreach (HistoryEntry h in Enumerable.Reverse(Profile.History).Take(6)) text += "\n" + Text.Format("progress.line", h.Date, TitleOf(h.TrackId), h.Score, h.Accuracy * 100);
             text += "\n\n" + Text["progress.achievements"];
             foreach (string id in new[] { "first", "rank-s", "combo-100", "no-miss", "school", "challenger", "concert" })
                 text += "\n" + (Profile.Achievements.Contains(id) ? "★ " : "☆ ") + Text["achievement." + id];
-            ShowInfo("menu.progress", text, ShowMain);
+            goBack = ShowMain;
+            Screen.ShowMenu(Text["menu.progress"], text, new List<MenuItem> { Item("menu.back", ShowMain) }, -1, figures);
         }
 
         private string TitleOf(string trackId)
@@ -138,9 +153,12 @@ namespace SymphonyVR.Runtime
             foreach (Track t in list)
             {
                 Track track = t;
-                string label = (Profile.Favorites.Contains(t.Map.TrackId) ? "★ " : "") + Text.Format("song.line", t.Map.Title, Text["difficulty." + t.Map.Difficulty], Math.Round(t.Map.Bpm), Clock(t.Map.Duration));
-                if (Profile.Best.TryGetValue(t.Map.TrackId, out BestResult best)) label += ", " + Text.Format("song.best", best.Score);
-                items.Add(new MenuItem(() => label, () => OpenSong(track)));
+                // Знак «меньше» из чужого названия не должен стать разметкой текста.
+                string name = t.Map.Title.Replace('<', '‹'), levels = t.Demo == null ? Text["difficulty." + t.Map.Difficulty] : Text["songs.levels"];
+                if (name.Length > 34) name = name.Substring(0, 33) + "…";
+                string label = (Profile.Favorites.Contains(t.Map.TrackId) ? "★ " : "") + name + "\n<size=15><color=#A3B0D1>" + Text.Format("songs.row", string.Join(", ", t.Map.Tags.Take(1).Select(Genre)).Replace('<', '‹'), Math.Round(t.Map.Bpm), Clock(t.Map.Duration), levels) + "</color></size>";
+                string note = Profile.Best.TryGetValue(t.Map.TrackId, out BestResult best) ? Text.Format("song.best", Points(best.Score)) : "";
+                items.Add(new MenuItem(() => label, () => OpenSong(track)) { Image = Cover(t.Map), Note = note });
             }
             items.Add(Item("menu.back", ShowMain));
             string text = duoChosen ? Text["duo"] : chosenRival == null ? "" : Text.Format("songs.rival", Text["level." + chosenRival.Name]);
@@ -248,7 +266,7 @@ namespace SymphonyVR.Runtime
             for (int i = 0; i < lessons.Count; i++)
             {
                 int index = i;
-                items.Add(new MenuItem(() => index + 1 + ". " + Text["lesson." + lessons[index].Id] + Done(Profile.Lessons.Contains(lessons[index].Id)), () => OpenLesson(index)));
+                items.Add(new MenuItem(() => index + 1 + ". " + Text["lesson." + lessons[index].Id], () => OpenLesson(index)) { Note = Done(Profile.Lessons.Contains(lessons[index].Id)) });
             }
             items.Add(Item("echo", ShowEcho));
             items.Add(Item("plan", ShowPlan));
@@ -256,7 +274,7 @@ namespace SymphonyVR.Runtime
             Screen.ShowMenu(Text["menu.training"], Text.Format("training.hint", Lesson.PassAccuracy * 100), items, select);
         }
 
-        private string Done(bool done) => done ? " — " + Text["done"] : "";
+        private string Done(bool done) => done ? "✓ " + Text["done"] : "";
 
         private void OpenLesson(int index)
         {
@@ -287,7 +305,7 @@ namespace SymphonyVR.Runtime
         private void ShowChallenges()
         {
             goBack = ShowMain;
-            List<MenuItem> items = Challenge.All().Select(c => new MenuItem(() => Text["challenge.name." + c.Id] + Done(Profile.Challenges.Contains(c.Id)), () => OpenChallenge(c))).ToList();
+            List<MenuItem> items = Challenge.All().Select(c => new MenuItem(() => Text["challenge.name." + c.Id], () => OpenChallenge(c)) { Note = Done(Profile.Challenges.Contains(c.Id)) }).ToList();
             items.Insert(0, Item("daily", PlayDaily));
             items.Add(Item("menu.back", ShowMain));
             Screen.ShowMenu(Text["menu.challenges"], Text["challenges.hint"], items);

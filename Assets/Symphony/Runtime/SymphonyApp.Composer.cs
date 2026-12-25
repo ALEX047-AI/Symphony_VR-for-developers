@@ -102,7 +102,7 @@ namespace SymphonyVR.Runtime
             for (int i = 1; i <= EchoGame.Levels; i++)
             {
                 int level = i;
-                items.Add(new MenuItem(() => Text.Format("echo.level", level) + Done(Profile.Challenges.Contains("echo-" + level)), () => PlayEcho(level)));
+                items.Add(new MenuItem(() => Text.Format("echo.level", level), () => PlayEcho(level)) { Note = Done(Profile.Challenges.Contains("echo-" + level)) });
             }
             items.Add(Item("menu.back", ShowLessons));
             Screen.ShowMenu(Text["echo"], Text["echo.hint"], items, 0);

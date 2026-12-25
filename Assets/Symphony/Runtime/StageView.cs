@@ -11,86 +11,159 @@ namespace SymphonyVR.Runtime
         private const float MetersPerSecond = 3f;
         private const float Approach = (float)StageModel.LaneLength / MetersPerSecond; // с от появления ноты до барабана
         private const int PoolSize = 64;
-        private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
-        private static readonly int Emission = Shader.PropertyToID("_EmissionColor");
+        private static readonly int BaseColor = Shader.PropertyToID("_BaseColor"), Emission = Shader.PropertyToID("_EmissionColor");
+        private static readonly int GlowColor = Shader.PropertyToID("_Color"), Value = Shader.PropertyToID("_Value"), Scroll = Shader.PropertyToID("_Scroll");
 
         public static readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>
         {
-            [InstrumentIds.Kick] = new Color(1f, 0.42f, 0.3f), [InstrumentIds.Snare] = new Color(0.2f, 0.75f, 1f),
-            [InstrumentIds.HiHat] = new Color(1f, 0.8f, 0.3f), [InstrumentIds.Tom] = new Color(0.65f, 0.45f, 1f),
-            [InstrumentIds.Crash] = new Color(0.4f, 1f, 0.65f)
+            [InstrumentIds.Kick] = new Color(1f, 0.36f, 0.25f), [InstrumentIds.Snare] = new Color(0.16f, 0.7f, 1f),
+            [InstrumentIds.HiHat] = new Color(1f, 0.76f, 0.2f), [InstrumentIds.Tom] = new Color(0.62f, 0.38f, 1f),
+            [InstrumentIds.Crash] = new Color(0.3f, 1f, 0.6f)
         };
 
-        private sealed class PadView { public Transform Root; public Renderer Glow, Lane; public float Flash; public Color Color; }
+        private sealed class PadView
+        {
+            public StrikePad Pad;
+            public Transform Root;
+            public Renderer Glow, Lane, Ribbon, Burst;
+            public float Flash, Age = 1, Swing;
+            public Color Color;
+            public int Hits;
+        }
+
+        private sealed class NoteView { public GameObject Root; public MeshFilter Shape; public Renderer Body, Halo; public Transform HaloRoot; }
+
+        /// <summary>Палочка на компьютере: бьёт по барабану в момент удара и возвращается в исходное положение.</summary>
+        private sealed class StickView { public Transform Root; public Vector3 Rest, Tip, From; public PadView Target; public float Since = 9; }
 
         private readonly Dictionary<string, PadView> padViews = new Dictionary<string, PadView>();
         private readonly Dictionary<string, Mesh> noteMeshes = new Dictionary<string, Mesh>();
-        private readonly List<MeshFilter> pool = new List<MeshFilter>();
-        private readonly List<Renderer> poolRenderers = new List<Renderer>();
-        private MaterialPropertyBlock block;
-        private Material baseMaterial;
-        private GameObject kitRoot, venueRoot, peopleRoot;
+        private readonly List<NoteView> pool = new List<NoteView>();
+        private readonly StickView[] sticks = new StickView[2];
         private readonly List<Transform> crowd = new List<Transform>();
         private readonly List<(Transform Body, Transform Arm)> musicians = new List<(Transform, Transform)>();
-        private Transform leftArm, rightArm;
+        private readonly List<(Transform Root, Quaternion Base, Material Light, bool Moving)> beams = new List<(Transform, Quaternion, Material, bool)>();
+        private StageLook look;
+        private Material noteMaterial, haloMaterial, ribbonMaterial, burstMaterial, mirrorGlow, mirrorScreen;
+        private Mesh quad;
+        private MaterialPropertyBlock block;
+        private GameObject kitRoot, venueRoot, peopleRoot;
+        private Transform leftArm, rightArm, viewer;
         private string venueId;
-        private float energy;
+        private float energy, bpm = 120;
+        private bool lanesVisible, handSticks;
+
+        private readonly PictureScaler scaler = new PictureScaler();
+        private bool fitPicture;
 
         public List<StrikePad> Pads { get; private set; }
         public int ActiveNotes { get; private set; }
         public float NoteSpeed { get; set; } = 1;
         public bool ReducedEffects { get; set; }
+        /// <summary>Не уменьшать картинку: нужно для снимков.</summary>
+        public bool KeepSharp { get; set; }
+        public double PictureScale => scaler.Scale;
+        public string VenueId => venueId;
 
-        public void Build(PlayerProfile profile)
+        /// <param name="headset">В шлеме палочки держит игрок, а обработка кадра выключена.</param>
+        public void Build(PlayerProfile profile, bool headset = false)
         {
             block = block ?? new MaterialPropertyBlock();
-            if (baseMaterial == null)
-            {
-                baseMaterial = Resources.Load<Material>("SymphonySurface");
-                if (baseMaterial == null) throw new MissingReferenceException("Нет материала SymphonySurface. Выполните меню Symphony > Настроить проект.");
-            }
+            if (look == null) Prepare();
             ReducedEffects = profile.ReducedEffects;
             NoteSpeed = (float)profile.NoteSpeed;
+            handSticks = headset;
+            Camera view = Camera.main;
+            viewer = view == null ? null : view.transform;
+            if (view != null) look.SetQuality(view, !profile.LowQuality && !headset && !Application.isMobilePlatform);
+            scaler.Reset();
+            fitPicture = !headset;
+            StageLook.SetScale(1);
             ShowVenue(profile.Venue, profile.LowDetail);
             foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
                 if (light.type == LightType.Directional) light.shadows = profile.LowQuality ? LightShadows.None : LightShadows.Soft;
             if (kitRoot != null) Discard(kitRoot);
             padViews.Clear();
             Pads = StageModel.Pads(profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0), profile.KitDistance);
-            kitRoot = new GameObject("Kit");
-            kitRoot.transform.SetParent(transform, false);
+            kitRoot = Child("Kit", transform);
             List<ModelPart> parts = StageModel.Kit(Pads);
-            foreach (StrikePad pad in Pads)
-            {
-                var root = new GameObject(pad.Instrument).transform;
-                root.SetParent(kitRoot.transform, false);
-                root.position = pad.Center.ToUnity();
-                BuildGroup(parts.Where(p => p.Instrument == pad.Instrument), root, pad.Center.ToUnity());
-                double r = pad.Radius;
-                var ring = new ModelPart
-                {
-                    Name = "ring", Finish = Finish.Glow, Position = pad.Center, Up = pad.Normal,
-                    Mesh = MeshData.Lathe(new[,] { { r * 1.03, 0.004 }, { r * 1.06, 0.004 }, { r * 1.06, 0.01 }, { r * 1.03, 0.01 } }, 40)
-                };
-                padViews[pad.Instrument] = new PadView
-                {
-                    Root = root, Glow = CreatePart(ring, root, pad.Center.ToUnity()), Color = Colors[pad.Instrument],
-                    Lane = BuildGroup(StageModel.Lane(pad), kitRoot.transform, Vector3.zero)[0]
-                };
-                if (!noteMeshes.ContainsKey(pad.Instrument)) noteMeshes[pad.Instrument] = CreateNoteMesh(pad);
-            }
+            foreach (StrikePad pad in Pads) BuildPad(pad, parts);
             BuildGroup(parts.Where(p => p.Instrument.Length == 0), kitRoot.transform, Vector3.zero);
-            while (pool.Count < PoolSize)
+            while (pool.Count < PoolSize) pool.Add(CreateNote());
+            for (int i = 0; i < 2; i++)
             {
-                var note = new GameObject("Note");
-                note.transform.SetParent(transform, false);
-                pool.Add(note.AddComponent<MeshFilter>());
-                Renderer renderer = note.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial = baseMaterial;
-                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                poolRenderers.Add(renderer);
-                note.SetActive(false);
+                if (sticks[i] == null)
+                {
+                    var stick = new ModelPart { Name = "Stick", Mesh = StageModel.Stick(), Finish = Finish.Wood, Tint = new Vec3(2.6, 2.3, 1.9) };
+                    sticks[i] = new StickView { Root = CreatePart(stick, transform, Vector3.zero).transform };
+                }
+                float side = i == 0 ? -1 : 1;
+                sticks[i].Rest = new Vector3(side * 0.13f, (float)Pads[1].Center.Y + 0.2f, (float)Pads[1].Center.Z - 0.02f);
+                sticks[i].Tip = sticks[i].From = sticks[i].Rest;
+                sticks[i].Target = null;
+                sticks[i].Root.gameObject.SetActive(!headset);
             }
+        }
+
+        /// <summary>В лаборатории палочками управляет сама лаборатория, палочки у барабанов не нужны.</summary>
+        public void ShowSticks(bool on)
+        {
+            handSticks = !on;
+            foreach (StickView stick in sticks) stick?.Root.gameObject.SetActive(on);
+        }
+
+        private void Prepare()
+        {
+            look = new StageLook();
+            quad = new Mesh { name = "Quad", vertices = new[] { new Vector3(-1, -1), new Vector3(1, -1), new Vector3(1, 1), new Vector3(-1, 1) }, uv = new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up }, colors = Enumerable.Repeat(Color.white, 4).ToArray(), normals = Enumerable.Repeat(Vector3.back, 4).ToArray(), triangles = new[] { 0, 2, 1, 0, 3, 2 } };
+            noteMaterial = new Material(look.Surface(Finish.Shell)) { name = "Note" };
+            noteMaterial.SetFloat("_Kind", 0);
+            haloMaterial = look.Glow(6, Color.white);
+            ribbonMaterial = look.Glow(4, Color.white);
+            burstMaterial = look.Glow(5, Color.white);
+            mirrorGlow = look.Glow(0, Color.white, true);
+            mirrorScreen = look.Glow(3, Color.white, true);
+        }
+
+        private void BuildPad(StrikePad pad, List<ModelPart> parts)
+        {
+            Transform root = Child(pad.Instrument, kitRoot.transform).transform;
+            Vector3 center = pad.Center.ToUnity(), normal = pad.Normal.ToUnity();
+            root.position = center;
+            BuildGroup(parts.Where(p => p.Instrument == pad.Instrument), root, center);
+            double r = pad.Radius;
+            var ring = new ModelPart
+            {
+                Name = "ring", Finish = Finish.Glow, Position = pad.Center, Up = pad.Normal,
+                Mesh = MeshData.Lathe(new[,] { { r * 1.055, 0.003 }, { r * 1.075, 0.003 }, { r * 1.075, 0.009 }, { r * 1.055, 0.009 } }, 72)
+            };
+            Color color = Colors[pad.Instrument];
+            // Полупрозрачная дорожка между рельсами: по ней видны линии долей.
+            Vector3 along = new Vector3(0, (float)StageModel.LaneRise, 1) * (float)StageModel.LaneLength, half = Vector3.right * (float)(r * 0.86);
+            Vector3 start = center + new Vector3(0, 0.016f, 0);
+            var strip = new Mesh
+            {
+                name = "Ribbon", vertices = new[] { start - half, start + half, start + half + along, start - half + along }, uv = quad.uv, colors = quad.colors,
+                normals = Enumerable.Repeat(Vector3.up, 4).ToArray(), triangles = quad.triangles
+            };
+            strip.RecalculateBounds();
+            Renderer ribbon = CreateRenderer("Ribbon", strip, ribbonMaterial, kitRoot.transform), burst = CreateRenderer("Burst", quad, burstMaterial, kitRoot.transform);
+            burst.transform.position = center + normal * 0.012f;
+            burst.transform.rotation = Quaternion.LookRotation(-normal);
+            burst.transform.localScale = Vector3.one * (float)(r * 2.7);
+            ribbon.enabled = burst.enabled = false;
+            Renderer lane = BuildGroup(StageModel.Lane(pad), kitRoot.transform, Vector3.zero)[0];
+            padViews[pad.Instrument] = new PadView { Pad = pad, Root = root, Glow = CreatePart(ring, root, center), Color = color, Lane = lane, Ribbon = ribbon, Burst = burst };
+            if (!noteMeshes.ContainsKey(pad.Instrument)) noteMeshes[pad.Instrument] = CreateNoteMesh(pad);
+        }
+
+        private NoteView CreateNote()
+        {
+            GameObject root = Child("Note", transform);
+            Renderer body = CreateRenderer("Body", null, noteMaterial, root.transform), halo = CreateRenderer("Halo", quad, haloMaterial, root.transform);
+            halo.transform.localScale = Vector3.one * 0.24f;
+            root.SetActive(false);
+            return new NoteView { Root = root, Body = body, Halo = halo, HaloRoot = halo.transform, Shape = body.GetComponent<MeshFilter>() };
         }
 
         // Форма ноты различается у каждого инструмента: дорожки читаются не только по цвету.
@@ -98,8 +171,12 @@ namespace SymphonyVR.Runtime
         {
             int sides = pad.Instrument == InstrumentIds.Kick ? 4 : pad.Instrument == InstrumentIds.Snare ? 32
                 : pad.Instrument == InstrumentIds.HiHat ? 3 : pad.Instrument == InstrumentIds.Tom ? 6 : 5;
-            double r = pad.Radius * 0.75;
-            var part = new ModelPart { Name = "note-" + pad.Instrument, Up = pad.Normal, Mesh = MeshData.Lathe(new[,] { { 0, -0.02 }, { r * 0.85, -0.02 }, { r, 0 }, { r * 0.85, 0.02 }, { 0, 0.02 } }, sides, sides < 32) };
+            double r = pad.Radius * 0.72;
+            var part = new ModelPart
+            {
+                Name = "note-" + pad.Instrument, Up = pad.Normal,
+                Mesh = MeshData.Lathe(new[,] { { 0, -0.026 }, { r * 0.7, -0.024 }, { r, -0.006 }, { r, 0.006 }, { r * 0.74, 0.024 }, { r * 0.6, 0.017 }, { 0, 0.017 } }, sides, sides < 32)
+            };
             return part.ToUnityMesh(Vector3.zero);
         }
 
@@ -108,8 +185,10 @@ namespace SymphonyVR.Runtime
         {
             int used = 0;
             float approach = Approach / NoteSpeed, speed = MetersPerSecond * NoteSpeed;
+            Quaternion facing = viewer == null ? Quaternion.identity : viewer.rotation;
             if (engine != null)
             {
+                bpm = (float)engine.Map.Bpm;
                 List<BeatmapNote> notes = engine.Map.Notes;
                 for (int i = FirstVisible(notes, songTime - 0.15); i < notes.Count && used < PoolSize; i++)
                 {
@@ -117,18 +196,21 @@ namespace SymphonyVR.Runtime
                     if (left > approach) break;
                     if (engine.GetState(i) != NoteState.Pending) continue;
                     PadView pad = padViews[notes[i].Instrument];
-                    MeshFilter view = pool[used];
-                    view.sharedMesh = noteMeshes[notes[i].Instrument];
-                    float d = Mathf.Max(0, left) * speed;
-                    view.transform.position = pad.Root.position + new Vector3(0, 0.02f + d * (float)StageModel.LaneRise, d);
-                    view.transform.localScale = Vector3.one * (notes[i].Velocity >= 0.9 ? 1.15f : 1f);
-                    Tint(poolRenderers[used], pad.Color, left < 0 ? 0.3f : 1.4f);
-                    if (!view.gameObject.activeSelf) view.gameObject.SetActive(true);
+                    NoteView view = pool[used];
+                    view.Shape.sharedMesh = noteMeshes[notes[i].Instrument];
+                    float d = Mathf.Max(0, left) * speed, near = 1 - Mathf.Clamp01(left / approach);
+                    view.Root.transform.position = pad.Root.position + new Vector3(0, 0.03f + d * (float)StageModel.LaneRise, d);
+                    // Нота вырастает из дымки, а сильная доля крупнее.
+                    view.Root.transform.localScale = Vector3.one * ((notes[i].Velocity >= 0.9 ? 1.16f : 1f) * Mathf.SmoothStep(0, 1, near * 7));
+                    view.HaloRoot.rotation = facing;
+                    Tint(view.Body, pad.Color * 0.5f, left < 0 ? 0.25f : 1.15f + near * 0.9f);
+                    TintGlow(view.Halo, pad.Color * (left < 0 ? 0.08f : 0.16f + near * near * 0.36f));
+                    if (!view.Root.activeSelf) view.Root.SetActive(true);
                     used++;
                 }
             }
             lanesVisible = engine != null;
-            for (int i = used; i < ActiveNotes; i++) pool[i].gameObject.SetActive(false);
+            for (int i = used; i < ActiveNotes; i++) pool[i].Root.SetActive(false);
             ActiveNotes = used;
         }
 
@@ -145,26 +227,35 @@ namespace SymphonyVR.Runtime
 
         public void Flash(string instrument, double velocity)
         {
-            if (padViews.TryGetValue(instrument, out PadView pad)) pad.Flash = ReducedEffects ? 0.4f : 0.6f + (float)velocity;
+            if (!padViews.TryGetValue(instrument, out PadView pad)) return;
+            pad.Flash = ReducedEffects ? 0.4f : 0.6f + (float)velocity;
+            pad.Age = 0;
+            pad.Swing = 0;
+            pad.Hits++;
+            if (handSticks) return;
+            // Бьёт ближняя палочка; если она только что ударила, её подменяет вторая.
+            float x = pad.Root.position.x;
+            int hand = x < -0.02f ? 0 : 1;
+            if (sticks[hand].Since < 0.09f || (sticks[hand].Target == pad && sticks[hand].Since < 0.22f && sticks[1 - hand].Since > 0.12f)) hand = 1 - hand;
+            sticks[hand].Target = pad;
+            sticks[hand].Since = 0;
         }
-
-        private bool lanesVisible;
 
         /// <summary>Движение людей и света от положения в такте, а не от кадров: при паузе сцена замирает вместе с музыкой.</summary>
         public void ShowBeat(double beat, int beatsPerBar, bool playing)
         {
             energy = Mathf.MoveTowards(energy, playing ? 1 : 0.25f, Time.deltaTime);
-            float amount = ReducedEffects ? 0.3f : 1;
+            float amount = ReducedEffects ? 0.3f : 1, jump = venueId == "hall" ? 0.12f : 1;
             for (int g = 0; g < crowd.Count; g++)
             {
                 float phase = (float)((beat + g * 0.12) % 2) * Mathf.PI;
-                crowd[g].localPosition = new Vector3(Mathf.Sin(phase) * 0.03f, Mathf.Abs(Mathf.Sin(phase)) * 0.07f, 0) * (energy * amount);
+                crowd[g].localPosition = new Vector3(Mathf.Sin(phase) * 0.03f, Mathf.Abs(Mathf.Sin(phase)) * 0.09f * jump, 0) * (energy * amount);
             }
             for (int m = 0; m < musicians.Count; m++)
             {
                 // Тело качается по такту вокруг ступней, рука играет восьмыми.
                 float sway = Mathf.Sin((float)(beat % 4) * Mathf.PI / 2 + m) * energy * amount, stroke = Mathf.Abs(Mathf.Cos((float)(beat % 1) * Mathf.PI * 2)) * energy;
-                musicians[m].Body.localRotation = Quaternion.Euler(0, 0, sway * 1.2f);
+                musicians[m].Body.localRotation = Quaternion.Euler(0, sway * 2, sway * 1.2f);
                 musicians[m].Arm.localRotation = Quaternion.Euler(-stroke * 7, 0, 0);
             }
             if (rightArm != null)
@@ -175,13 +266,21 @@ namespace SymphonyVR.Runtime
                 rightArm.localRotation = Quaternion.Euler((-25 + 45 * down * (place < 1 ? 1 : 0.6f)) * energy, side * 22 * energy, 0);
                 leftArm.localRotation = Quaternion.Euler((-15 + 25 * down) * energy, 0, 0);
             }
-            float pulse = 1.2f + (playing ? Mathf.Pow(1 - (float)(beat - System.Math.Floor(beat)), 3) * 1.4f * amount : 0.4f);
-            MaterialFor(Finish.Glow).SetColor(Emission, VenueLight() * pulse);
+            float hit = playing ? Mathf.Pow(1 - (float)(beat - System.Math.Floor(beat)), 3) * amount : 0;
+            for (int i = 0; i < beams.Count; i++)
+            {
+                (Transform root, Quaternion rest, Material light, bool moving) = beams[i];
+                float side = i < beams.Count / 2 ? -1 : 1, slow = (float)(beat % 16) / 16 * Mathf.PI * 2;
+                if (moving) root.rotation = Quaternion.Euler(Mathf.Sin(slow * 2 + i * 0.9f) * 13 * amount, side * Mathf.Sin(slow + i * 0.5f) * 24 * amount, 0) * rest;
+                Color color = moving && (i + (int)(beat / 4)) % 2 == 1 ? look.Accent2 : look.Accent;
+                light.SetColor(GlowColor, color * ((moving ? 0.34f : 0.16f) * (0.45f + 0.55f * energy) + hit * (moving ? 0.22f : 0.03f)));
+            }
+            look.Pulse((float)(beat % 4096), energy, 1.5f + (playing ? hit * 2.2f : 0.4f));
+            mirrorGlow.SetColor(GlowColor, look.Accent * look.Mirror * (1 + hit));
+            mirrorScreen.SetColor(GlowColor, Color.white * look.Mirror);
+            ribbonMaterial.SetFloat(Value, Approach / NoteSpeed * bpm / 60);
+            ribbonMaterial.SetFloat(Scroll, (float)(beat - System.Math.Floor(beat)));
         }
-
-        private Color VenueLight() => venueId == "arena" ? new Color(0.15f, 0.65f, 1f) : venueId == "hall" ? new Color(1f, 0.66f, 0.3f) : new Color(0.3f, 0.9f, 0.7f);
-
-        public string VenueId => venueId;
 
         public void ShowVenue(string id, bool withoutCrowd)
         {
@@ -193,11 +292,17 @@ namespace SymphonyVR.Runtime
         {
             venueId = id;
             if (venueRoot != null) { Discard(venueRoot); Discard(peopleRoot); }
+            foreach (var beam in beams) Destroy(beam.Light);
             crowd.Clear();
             musicians.Clear();
+            beams.Clear();
             leftArm = rightArm = null;
+            look.Apply(id);
             venueRoot = Child("Venue", transform);
-            BuildGroup(StageModel.Venue(id), venueRoot.transform, Vector3.zero);
+            List<ModelPart> parts = StageModel.Venue(id);
+            BuildGroup(parts, venueRoot.transform, Vector3.zero);
+            BuildMirror(parts);
+            BuildLights(id);
             peopleRoot = Child("People", transform);
             foreach (List<ModelPart> group in StageModel.Crowd(id))
             {
@@ -205,27 +310,78 @@ namespace SymphonyVR.Runtime
                 BuildGroup(group, root.transform, Vector3.zero);
                 crowd.Add(root.transform);
             }
-            if (id != "studio") // в студии игрок занимается один
+            if (id == "studio") return; // в студии игрок занимается один
+            List<ModelPart> conductor = StageModel.Conductor();
+            BuildGroup(conductor.Where(p => !p.Name.StartsWith("arm")), peopleRoot.transform, Vector3.zero);
+            leftArm = Arm(conductor, "arm-left", peopleRoot);
+            rightArm = Arm(conductor, "arm-right", peopleRoot);
+            foreach (List<ModelPart> musician in StageModel.Musicians())
             {
-                List<ModelPart> conductor = StageModel.Conductor();
-                BuildGroup(conductor.Where(p => !p.Name.StartsWith("arm")), peopleRoot.transform, Vector3.zero);
-                leftArm = Arm(conductor, "arm-left", peopleRoot);
-                rightArm = Arm(conductor, "arm-right", peopleRoot);
-                foreach (List<ModelPart> musician in StageModel.Musicians())
+                GameObject root = Child("Musician", peopleRoot.transform);
+                Vector3 feet = musician[0].Position.ToUnity();
+                root.transform.position = feet;
+                BuildGroup(musician.Where(p => !p.Name.StartsWith("arm-move")), root.transform, feet);
+                musicians.Add((root.transform, Arm(musician, "arm-move", root)));
+            }
+        }
+
+        // Отражение в глянцевом полу: те же огни, перевёрнутые относительно настила. Второй рендер сцены не нужен.
+        private void BuildMirror(List<ModelPart> parts)
+        {
+            Transform root = Child("Mirror", venueRoot.transform).transform;
+            root.localScale = new Vector3(1, -1, 1);
+            root.localPosition = new Vector3(0, 2 * (float)StageModel.DeckHeight, 0);
+            foreach (Finish finish in new[] { Finish.Glow, Finish.Screen })
+            {
+                List<ModelPart> lights = parts.Where(p => p.Finish == finish && !p.Name.StartsWith("riser")).ToList();
+                if (lights.Count > 0) CreateRenderer("Mirror " + finish, Conversions.Combine(lights, Vector3.zero, "Mirror"), finish == Finish.Screen ? mirrorScreen : mirrorGlow, root);
+            }
+        }
+
+        private void BuildLights(string id)
+        {
+            foreach (Beam beam in StageModel.Beams(id))
+            {
+                Transform root = Child("Beam", venueRoot.transform).transform;
+                root.position = beam.Position.ToUnity();
+                Quaternion rest = Quaternion.FromToRotation(Vector3.up, beam.Direction.ToUnity());
+                root.rotation = rest;
+                var cone = new ModelPart { Name = "Cone", Mesh = MeshData.Lathe(new[,] { { 0.09, 0 }, { beam.Radius, beam.Length } }, 40) };
+                Material light = look.Glow(1, look.Accent);
+                CreateRenderer("Cone", cone.ToUnityMesh(Vector3.zero), light, root);
+                if (beam.Moving)
                 {
-                    GameObject root = Child("Musician", peopleRoot.transform);
-                    Vector3 feet = musician[0].Position.ToUnity();
-                    root.transform.position = feet;
-                    BuildGroup(musician.Where(p => !p.Name.StartsWith("arm-move")), root.transform, feet);
-                    musicians.Add((root.transform, Arm(musician, "arm-move", root)));
+                    var head = new ModelPart { Name = "Head", Mesh = MeshData.Smooth(new[,] { { 0, -0.26 }, { 0.1, -0.24 }, { 0.15, -0.12 }, { 0.16, 0.05 }, { 0.12, 0.06 }, { 0.1, 0.02 }, { 0, 0.02 } }, 24) };
+                    CreateRenderer("Head", head.ToUnityMesh(Vector3.zero), look.Surface(Finish.Rubber), root);
                 }
+                beams.Add((root, rest, light, beam.Moving));
             }
-            foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
+            List<LightPoint> points = StageModel.Lights(id);
+            var vertices = new List<Vector3>();
+            var uv = new List<Vector2>();
+            var extra = new List<Vector4>();
+            var colors = new List<Color>();
+            var triangles = new List<int>();
+            foreach (LightPoint p in points)
             {
-                if (light.name == "Blue rim") light.color = VenueLight();
-                else if (light.name == "Violet rim") light.color = id == "arena" ? new Color(0.6f, 0.3f, 1f) : new Color(1f, 0.75f, 0.5f);
+                int first = vertices.Count;
+                for (int k = 0; k < 4; k++)
+                {
+                    vertices.Add(p.Position.ToUnity());
+                    uv.Add(quad.uv[k]);
+                    extra.Add(new Vector4((float)p.Size, (float)p.Phase, (float)p.Sway, 0));
+                    colors.Add(new Color((float)p.Color.X, (float)p.Color.Y, (float)p.Color.Z));
+                }
+                triangles.AddRange(quad.triangles.Select(t => first + t));
             }
-            RenderSettings.ambientLight = id == "arena" ? new Color(0.12f, 0.13f, 0.2f) : id == "hall" ? new Color(0.24f, 0.18f, 0.13f) : new Color(0.26f, 0.27f, 0.28f);
+            var mesh = new Mesh { name = "Lights", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uv);
+            mesh.SetUVs(1, extra);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            CreateRenderer("Lights", mesh, look.Glow(2, Color.white * 0.9f), venueRoot.transform);
         }
 
         private Transform Arm(List<ModelPart> figure, string label, GameObject parent)
@@ -237,29 +393,83 @@ namespace SymphonyVR.Runtime
             return root.transform;
         }
 
-        // Сетки созданы кодом, поэтому вместе с объектом их нужно удалить явно.
-        private static void Discard(GameObject root)
+        // Сетки созданы кодом, поэтому вместе с объектом их нужно удалить явно. Общий квадрат остаётся.
+        private void Discard(GameObject root)
         {
-            foreach (MeshFilter filter in root.GetComponentsInChildren<MeshFilter>(true)) Destroy(filter.sharedMesh);
+            foreach (MeshFilter filter in root.GetComponentsInChildren<MeshFilter>(true)) if (filter.sharedMesh != quad) Destroy(filter.sharedMesh);
             Destroy(root);
         }
 
+        private void OnDestroy() => StageLook.SetScale(1); // в редакторе настройка конвейера общая
+
         private void LateUpdate()
         {
+            if (fitPicture && !KeepSharp && scaler.Add(Time.unscaledDeltaTime)) StageLook.SetScale((float)scaler.Scale);
             foreach (PadView pad in padViews.Values)
             {
-                pad.Flash = Mathf.Max(0, pad.Flash - Time.deltaTime * 5);
-                Tint(pad.Glow, pad.Color, 0.5f + pad.Flash * 2);
-                if (pad.Lane.enabled != lanesVisible) pad.Lane.enabled = lanesVisible;
-                if (lanesVisible) Tint(pad.Lane, pad.Color * 0.6f, 0.25f + pad.Flash);
-                pad.Root.localScale = Vector3.one * (1 + (ReducedEffects ? 0 : pad.Flash * 0.03f));
+                float step = Time.deltaTime;
+                pad.Flash = Mathf.Max(0, pad.Flash - step * 5);
+                pad.Age = Mathf.Min(1, pad.Age + step * 2.6f);
+                pad.Swing += step;
+                Tint(pad.Glow, pad.Color * 0.2f, 0.9f + pad.Flash * 3);
+                if (pad.Lane.enabled != lanesVisible) pad.Lane.enabled = pad.Ribbon.enabled = lanesVisible;
+                if (lanesVisible)
+                {
+                    Tint(pad.Lane, pad.Color * 0.2f, 0.5f + pad.Flash);
+                    TintGlow(pad.Ribbon, pad.Color * (0.55f + pad.Flash * 0.9f));
+                }
+                bool burst = pad.Age < 1 && !ReducedEffects;
+                if (pad.Burst.enabled != burst) pad.Burst.enabled = burst;
+                if (burst)
+                {
+                    block.Clear();
+                    block.SetColor(GlowColor, pad.Color * 1.7f);
+                    block.SetFloat(Value, pad.Age);
+                    block.SetFloat(Scroll, pad.Hits % 97);
+                    pad.Burst.SetPropertyBlock(block);
+                }
+                float force = ReducedEffects ? 0 : 1;
+                bool cymbal = pad.Pad.Instrument == InstrumentIds.HiHat || pad.Pad.Instrument == InstrumentIds.Crash;
+                // Тарелка качается на стойке и успокаивается, барабан коротко проседает.
+                if (cymbal) pad.Root.localRotation = Quaternion.Euler(Mathf.Exp(-3.2f * pad.Swing) * Mathf.Sin(pad.Swing * 21) * (pad.Pad.Instrument == InstrumentIds.Crash ? 9 : 3) * force, 0, 0);
+                pad.Root.localScale = Vector3.one * (1 + pad.Flash * (cymbal ? 0 : 0.022f) * force);
             }
+            if (!handSticks) foreach (StickView stick in sticks) if (stick != null) MoveStick(stick);
+        }
+
+        private static void MoveStick(StickView stick)
+        {
+            stick.Since += Time.deltaTime;
+            float t = stick.Since;
+            Vector3 goal = stick.Rest;
+            if (stick.Target != null)
+            {
+                Vector3 contact = stick.Target.Root.position + stick.Target.Pad.Normal.ToUnity() * 0.008f + new Vector3(0, 0, -(float)stick.Target.Pad.Radius * 0.25f);
+                if (t < 0.045f) goal = contact;
+                else if (t < 0.55f) goal = Vector3.Lerp(contact + Vector3.up * 0.15f, stick.Rest, Mathf.SmoothStep(0, 1, (t - 0.25f) / 0.3f));
+                else stick.Target = null;
+            }
+            // К барабану палочка приходит сразу: звук уже прозвучал. Назад движется плавно.
+            float speed = stick.Target != null && t < 0.045f ? 90 : 14;
+            stick.Tip = Vector3.Lerp(stick.Tip, goal, 1 - Mathf.Exp(-speed * Time.deltaTime));
+            float side = Mathf.Sign(stick.Rest.x);
+            Vector3 handle = stick.Tip + new Vector3(side * 0.12f, 0.1f + Mathf.Clamp(stick.Tip.y - goal.y, -0.1f, 0.1f), -0.35f).normalized * (float)StageModel.StickLength;
+            stick.Root.position = handle;
+            stick.Root.rotation = Quaternion.FromToRotation(Vector3.up, stick.Tip - handle);
         }
 
         private void Tint(Renderer target, Color color, float glow)
         {
+            block.Clear();
             block.SetColor(BaseColor, color);
-            block.SetColor(Emission, color * glow);
+            block.SetColor(Emission, color * glow * 3.4f);
+            target.SetPropertyBlock(block);
+        }
+
+        private void TintGlow(Renderer target, Color color)
+        {
+            block.Clear();
+            block.SetColor(GlowColor, color);
             target.SetPropertyBlock(block);
         }
 
@@ -274,48 +484,24 @@ namespace SymphonyVR.Runtime
         {
             var result = new List<Renderer>();
             foreach (IGrouping<Finish, ModelPart> group in parts.GroupBy(p => p.Finish))
-                result.Add(CreateRenderer(group.Key.ToString(), Conversions.Combine(group, pivot, group.Key.ToString()), group.Key, parent));
+                result.Add(CreateRenderer(group.Key.ToString(), Conversions.Combine(group, pivot, group.Key.ToString()), look.Surface(group.Key), parent));
             return result;
         }
 
-        private readonly Dictionary<Finish, Material> materials = new Dictionary<Finish, Material>();
+        private Renderer CreatePart(ModelPart part, Transform parent, Vector3 pivot) => CreateRenderer(part.Name, part.ToUnityMesh(pivot), look.Surface(part.Finish), parent);
 
-        private Renderer CreatePart(ModelPart part, Transform parent, Vector3 pivot) => CreateRenderer(part.Name, part.ToUnityMesh(pivot), part.Finish, parent);
-
-        private Renderer CreateRenderer(string label, Mesh mesh, Finish finish, Transform parent)
+        private static Renderer CreateRenderer(string label, Mesh mesh, Material material, Transform parent)
         {
             GameObject child = Child(label, parent);
             child.AddComponent<MeshFilter>().sharedMesh = mesh;
             Renderer renderer = child.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = MaterialFor(finish);
+            renderer.sharedMaterial = material;
+            bool light = material.shader.name == "Symphony/Glow" || label == "Glow" || label == "Body";
+            renderer.shadowCastingMode = light ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
+            renderer.receiveShadows = !light;
+            renderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            renderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
             return renderer;
-        }
-
-        private Material MaterialFor(Finish finish)
-        {
-            if (materials.TryGetValue(finish, out Material material)) return material;
-            material = new Material(baseMaterial) { name = finish.ToString() };
-            (Color color, float metallic, float smoothness, float glow) = Surface(finish);
-            material.SetColor(BaseColor, color);
-            material.SetFloat("_Metallic", metallic);
-            material.SetFloat("_Smoothness", smoothness);
-            material.SetColor(Emission, color * glow);
-            return materials[finish] = material;
-        }
-
-        private static (Color, float, float, float) Surface(Finish finish)
-        {
-            switch (finish)
-            {
-                case Finish.Shell: return (new Color(0.16f, 0.1f, 0.42f), 0.35f, 0.85f, 0);
-                case Finish.Metal: return (new Color(0.72f, 0.75f, 0.8f), 0.9f, 0.75f, 0);
-                case Finish.Skin: return (new Color(0.9f, 0.9f, 0.88f), 0, 0.35f, 0);
-                case Finish.Cymbal: return (new Color(0.95f, 0.72f, 0.3f), 0.9f, 0.7f, 0);
-                case Finish.Rubber: return (new Color(0.05f, 0.05f, 0.06f), 0, 0.25f, 0);
-                case Finish.Wood: return (new Color(0.3f, 0.19f, 0.11f), 0, 0.5f, 0);
-                case Finish.Glow: return (new Color(0.15f, 0.65f, 1f), 0, 0.5f, 1.8f);
-                default: return (new Color(0.06f, 0.065f, 0.09f), 0.2f, 0.6f, 0);
-            }
         }
     }
 }

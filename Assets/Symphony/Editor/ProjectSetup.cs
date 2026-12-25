@@ -28,6 +28,7 @@ namespace SymphonyVR.EditorTools
         public const string ScenePath = "Assets/Symphony/Scenes/Main.unity";
         private const string Generated = "Assets/Symphony/Generated";
         private const string MaterialPath = "Assets/Symphony/Resources/SymphonySurface.mat";
+        private const string GlowPath = "Assets/Symphony/Resources/SymphonyGlow.mat";
         private const string PackageId = "com.symphonyvr.game";
 
         [MenuItem("Symphony/Настроить проект", priority = 0)]
@@ -62,29 +63,53 @@ namespace SymphonyVR.EditorTools
 
         private static void EnsurePipeline()
         {
-            if (GraphicsSettings.defaultRenderPipeline != null) return;
-            EnsureFolder(Generated);
-            UniversalRendererData renderer = ScriptableObject.CreateInstance<UniversalRendererData>();
-            AssetDatabase.CreateAsset(renderer, Generated + "/SymphonyRenderer.asset");
-            UniversalRenderPipelineAsset pipeline = UniversalRenderPipelineAsset.Create(renderer);
+            if (GraphicsSettings.defaultRenderPipeline == null)
+            {
+                EnsureFolder(Generated);
+                UniversalRendererData created = ScriptableObject.CreateInstance<UniversalRendererData>();
+                AssetDatabase.CreateAsset(created, Generated + "/SymphonyRenderer.asset");
+                UniversalRenderPipelineAsset asset = UniversalRenderPipelineAsset.Create(created);
+                AssetDatabase.CreateAsset(asset, Generated + "/SymphonyPipeline.asset");
+                GraphicsSettings.defaultRenderPipeline = asset;
+                QualitySettings.renderPipeline = asset;
+            }
+            // Свечению нужны ресурсы обработки кадра и HDR. На шлеме камера выключает и то и другое.
+            var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(Generated + "/SymphonyRenderer.asset");
+            if (renderer != null && renderer.postProcessData == null)
+            {
+                renderer.postProcessData = AssetDatabase.LoadAssetAtPath<PostProcessData>("Packages/com.unity.render-pipelines.universal/Runtime/Data/PostProcessData.asset");
+                EditorUtility.SetDirty(renderer);
+            }
+            var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(Generated + "/SymphonyPipeline.asset");
+            if (pipeline == null || pipeline.supportsHDR) return;
             pipeline.msaaSampleCount = 4;
-            pipeline.supportsHDR = false; // на Quest лишний проход дороже выигрыша
-            pipeline.shadowDistance = 6;
-            AssetDatabase.CreateAsset(pipeline, Generated + "/SymphonyPipeline.asset");
-            GraphicsSettings.defaultRenderPipeline = pipeline;
-            QualitySettings.renderPipeline = pipeline;
+            pipeline.supportsHDR = true;
+            pipeline.shadowDistance = 13;
+            var soft = new SerializedObject(pipeline);
+            soft.FindProperty("m_SoftShadowsSupported").boolValue = true;
+            soft.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(pipeline);
         }
 
         private static void EnsureMaterial()
         {
-            if (AssetDatabase.LoadAssetAtPath<Material>(MaterialPath) != null) return;
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null) throw new FileNotFoundException("Не найден шейдер URP Lit. Проверьте пакет Universal RP.");
-            var material = new Material(shader) { enableInstancing = true };
-            material.EnableKeyword("_EMISSION");
-            material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
-            material.SetColor("_EmissionColor", Color.black);
-            AssetDatabase.CreateAsset(material, MaterialPath);
+            Ensure(MaterialPath, "Symphony/Surface");
+            Ensure(GlowPath, "Symphony/Glow");
+
+            void Ensure(string path, string shaderName)
+            {
+                Shader shader = Shader.Find(shaderName);
+                if (shader == null) throw new FileNotFoundException("Не найден шейдер " + shaderName + ".");
+                Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (material == null) AssetDatabase.CreateAsset(new Material(shader), path);
+                else if (material.shader != shader)
+                {
+                    material.shader = shader;
+                    material.shaderKeywords = new string[0];
+                    material.SetColor("_EmissionColor", Color.black);
+                    EditorUtility.SetDirty(material);
+                }
+            }
         }
 
         private static void EnsureIcon()
@@ -144,6 +169,7 @@ namespace SymphonyVR.EditorTools
             PlayerSettings.bundleVersion = File.ReadAllText("VERSION.txt").Trim();
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.runInBackground = false;
+            PlayerSettings.SplashScreen.show = false; // первым игрок видит знак проекта
             var android = UnityEditor.Build.NamedBuildTarget.Android;
             PlayerSettings.SetApplicationIdentifier(android, PackageId);
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
@@ -196,6 +222,7 @@ namespace SymphonyVR.EditorTools
             var problems = new List<string>();
             if (GraphicsSettings.defaultRenderPipeline == null) problems.Add("Не назначен URP.");
             if (AssetDatabase.LoadAssetAtPath<Material>(MaterialPath) == null) problems.Add("Нет материала SymphonySurface.");
+            if (AssetDatabase.LoadAssetAtPath<Material>(GlowPath) == null) problems.Add("Нет материала SymphonyGlow.");
             if (!File.Exists(ScenePath)) problems.Add("Нет сцены " + ScenePath);
             if (EditorBuildSettings.scenes.All(s => s.path != ScenePath || !s.enabled)) problems.Add("Сцена не включена в сборку.");
             foreach (string language in new[] { "ru", "en" })

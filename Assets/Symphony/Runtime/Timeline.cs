@@ -45,7 +45,7 @@ namespace SymphonyVR.Runtime
         {
             for (int i = 0; i < actions.Count; i++)
             {
-                Image box = ScreenView.Box(parent, new Color(1, 1, 1, 0.07f));
+                Image box = ScreenView.Panel(parent, new Color(1, 1, 1, 0.07f));
                 ScreenView.Place(box.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-490 + (i % 5) * 245, top - (i / 5) * 46), new Vector2(236, 38));
                 Text text = ScreenView.Label(font, box.transform, 17, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(230, 34), ScreenView.Ink);
                 buttons.Add((box, text, actions[i].Label, actions[i].Run));

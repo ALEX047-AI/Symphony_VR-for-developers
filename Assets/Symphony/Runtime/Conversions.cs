@@ -18,13 +18,16 @@ namespace SymphonyVR.Runtime
             var vertices = new Vector3[source.Vertices.Count];
             var normals = new Vector3[vertices.Length];
             var uv = new Vector2[vertices.Length];
+            var colors = new Color[vertices.Length];
+            var tint = new Color((float)part.Tint.X, (float)part.Tint.Y, (float)part.Tint.Z);
             for (int i = 0; i < vertices.Length; i++)
             {
                 vertices[i] = part.ToWorld(source.Vertices[i]).ToUnity() - pivot;
                 normals[i] = part.ToWorld(source.Normals[i], true).ToUnity();
                 uv[i] = new Vector2((float)source.U[i], (float)source.V[i]);
+                colors[i] = tint;
             }
-            var mesh = new Mesh { name = part.Name, vertices = vertices, normals = normals, uv = uv, triangles = source.Triangles.ToArray() };
+            var mesh = new Mesh { name = part.Name, vertices = vertices, normals = normals, uv = uv, colors = colors, triangles = source.Triangles.ToArray() };
             mesh.RecalculateBounds();
             return mesh;
         }

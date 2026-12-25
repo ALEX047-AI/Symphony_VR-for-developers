@@ -76,8 +76,13 @@ namespace SymphonyVR.Runtime
             View.farClipPlane = 60;
             View.clearFlags = CameraClearFlags.SolidColor;
             View.backgroundColor = new Color(0.012f, 0.014f, 0.035f);
-            View.transform.position = new Vector3(0, 1.55f, -0.75f);
-            View.transform.rotation = Quaternion.Euler(20, 0, 0);
+            View.transform.position = new Vector3(0, 1.62f, -0.98f);
+            View.transform.rotation = Quaternion.Euler(14, -17, 0);
+            foreach (Track track in library)
+            {
+                Beatmap map = track.Map;
+                coverTasks[CoverKey(map)] = Task.Run(() => CoverArt.Cover(map, CoverSize));
+            }
 
             Audio = Child<AudioDirector>("Audio");
             Audio.Request(library[0]);
@@ -87,6 +92,8 @@ namespace SymphonyVR.Runtime
             ApplySettings();
             Screen = Child<ScreenView>("Screen");
             Screen.Build(Hands.HeadsetActive, View);
+            Screen.Moved += () => Audio.PlayUi(false);
+            Screen.Pressed += () => Audio.PlayUi(true);
             Studio = Child<StudioView>("Studio");
             Studio.Build(this);
             Studio.Closed += ShowStudio;
@@ -126,7 +133,8 @@ namespace SymphonyVR.Runtime
             Audio.ClickVolume = (float)Profile.ClickVolume;
             AudioDirector.MasterVolume = (float)Profile.MasterVolume;
             View.allowMSAA = !Profile.LowQuality;
-            Stage.Build(Profile);
+            Stage.Build(Profile, Hands.HeadsetActive);
+            Audio.SetVenue(Stage.VenueId);
             ApplyView();
             Hands.Build(View.transform, Stage.Pads);
         }
@@ -176,8 +184,8 @@ namespace SymphonyVR.Runtime
         {
             if (Hands.HeadsetActive) return;
             string view = Profile.CameraView;
-            View.transform.position = view == "top" ? new Vector3(0, 2.35f, -0.35f) : view == "stage" ? new Vector3(0, 2.1f, -2.6f) : new Vector3(0, 1.55f, -0.75f);
-            viewAngle = new Vector2(view == "top" ? 48 : view == "stage" ? 14 : 20, 0);
+            View.transform.position = view == "top" ? new Vector3(0, 2.35f, -0.35f) : view == "stage" ? new Vector3(0, 2.1f, -2.6f) : new Vector3(0, 1.62f, -0.98f);
+            viewAngle = new Vector2(view == "top" ? 48 : view == "stage" ? 11 : 14, 0);
         }
 
         public void ResetView() => ApplyView();
@@ -206,9 +214,8 @@ namespace SymphonyVR.Runtime
             }
             duo?.Update(time);
             RhythmEngine e = session.Engine;
-            string hud = Text.Format("hud.score", e.Score, e.Combo, ScoreRules.Multiplier(e.Combo), e.Accuracy * 100);
-            if (duo != null) hud = Text.Format("hud.duo", duo.Players[0].Engine.Score, duo.Players[0].Engine.Combo, duo.Players[1].Engine.Score, duo.Players[1].Engine.Combo, duo.Score);
-            Screen.ShowScore(rival == null ? hud : hud + Text.Format("hud.rival", rival.Engine.Score));
+            if (duo != null) Screen.ShowHud(duo.Score, 0, 1, "", Text.Format("hud.duo", duo.Players[0].Engine.Score, duo.Players[0].Engine.Combo, duo.Players[1].Engine.Score, duo.Players[1].Engine.Combo));
+            else Screen.ShowHud(e.Score, e.Combo, ScoreRules.Multiplier(e.Combo), Text.Format("hud.accuracy", e.Accuracy * 100), rival == null ? "" : Text.Format("hud.rival", rival.Engine.Score));
             if (session.IsFinished) ShowResults();
         }
 
@@ -353,8 +360,13 @@ namespace SymphonyVR.Runtime
             ClearStage();
             bool record = current.Ranked && Profile.Submit(r);
             List<string> awards = current.Ranked ? Profile.Record(r, DateTime.UtcNow) : new List<string>();
-            string text = Text.Format("results.body", r.Score, r.Rank, r.Accuracy * 100, r.MaxCombo, r.Perfect, r.Good, r.Miss, r.ExtraHits, r.MeanErrorMs, r.StdDevMs);
-            text += "\n" + string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Text["instrument." + i.Instrument] + " " + i.Hits + "/" + i.Notes));
+            var figures = new List<(string, string)>
+            {
+                (Points(r.Score), Text["tile.score"]), (r.Rank, Text["tile.rank"]), ((r.Accuracy * 100).ToString("F1") + "%", Text["tile.accuracy"]), (r.MaxCombo.ToString(), Text["tile.combo"]),
+                (r.Perfect.ToString(), Text["grade.Perfect"]), (r.Good.ToString(), Text["grade.Good"]), (r.Miss.ToString(), Text["tile.miss"]), (r.ExtraHits.ToString(), Text["tile.extra"])
+            };
+            if (Stage.VenueId != "studio" && r.Accuracy >= 0.5) Audio.PlayApplause((float)r.Accuracy);
+            string text = Text.Format("results.timing", r.MeanErrorMs, r.StdDevMs) + "\n" + string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Text["instrument." + i.Instrument] + " " + i.Hits + "/" + i.Notes));
             if (rival != null)
             {
                 int other = rival.Finish().Score;
@@ -373,9 +385,11 @@ namespace SymphonyVR.Runtime
             List<MenuItem> items = current.Next?.Invoke() ?? new List<MenuItem>();
             items.Add(Item("pause.restart", () => Play(current)));
             items.Add(Item("menu.back", current.Exit));
-            Screen.ShowMenu(Text["results"], text, items, 0);
+            Screen.ShowMenu(current.Track.Map.Title, text, items, 0, figures);
             Screen.ShowHistogram(ErrorHistogram.From(session.Engine), Text.Format("results.histogram", ScoreRules.DefaultGoodMs));
         }
+
+        private static string Points(int value) => value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture).Replace(',', ' ');
 
         private string Describe(Advice a)
         {

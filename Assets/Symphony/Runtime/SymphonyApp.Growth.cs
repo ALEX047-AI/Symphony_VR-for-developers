@@ -148,7 +148,9 @@ namespace SymphonyVR.Runtime
         private void ShowVenue(string venue)
         {
             if (Stage.VenueId == venue) return;
+            if (Screen != null) Screen.Curtain();
             Stage.ShowVenue(venue, Profile.LowDetail);
+            Audio.SetVenue(venue);
             ApplyView();
         }
 

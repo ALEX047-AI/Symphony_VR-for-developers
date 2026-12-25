@@ -24,12 +24,15 @@ namespace SymphonyVR.Runtime
         private XrScenario scenario;
         private const double ScenarioStep = 1 / 120.0;
         private double scenarioStart, scenarioTime;
+        private int scenarioSample;
         private bool menuHeld, confirmHeld, backHeld;
 
         /// <summary>Инструмент, системное время удара, сила, источник.</summary>
         public event Action<string, double, double, string> Struck;
         /// <summary>Положения кончиков палочек от лаборатории XR; null — руки ведут контроллеры.</summary>
         public Func<int, Vec3?> Manual { get; set; }
+        /// <summary>Время текущего положения. Лаборатория записывает его же, поэтому повтор совпадает с записью.</summary>
+        public double ManualTime { get; set; }
         public Strike LastStrike { get; private set; }
         public int RejectedTouches => hands[0].Detector.RejectedTouches + hands[1].Detector.RejectedTouches;
         public Vector3? TipOf(int hand) => hands[hand].Tracked ? hands[hand].Stick.TransformPoint(0, (float)StageModel.StickLength, 0) : (Vector3?)null;
@@ -54,7 +57,7 @@ namespace SymphonyVR.Runtime
                 if (hand.Stick != null) continue;
                 var stick = new GameObject(hand.Node + " stick");
                 stick.transform.SetParent(transform, false);
-                var part = new ModelPart { Name = "stick", Mesh = StageModel.Stick() };
+                var part = new ModelPart { Name = "stick", Mesh = StageModel.Stick(), Tint = new Vec3(0.62, 0.42, 0.22) };
                 stick.AddComponent<MeshFilter>().sharedMesh = part.ToUnityMesh(Vector3.zero);
                 stick.AddComponent<MeshRenderer>().sharedMaterial = Resources.Load<Material>("SymphonySurface");
                 hand.Stick = stick.transform;
@@ -83,8 +86,9 @@ namespace SymphonyVR.Runtime
         {
             scenario = value;
             scenarioStart = scenarioTime = Time.realtimeSinceStartupAsDouble;
+            scenarioSample = 0;
             ScenarioHits.Clear();
-            foreach (Hand hand in hands) hand.Detector.ResetTracking();
+            Restart();
         }
 
         public void Tick()
@@ -92,7 +96,7 @@ namespace SymphonyVR.Runtime
             UpdateHead();
             double now = Time.realtimeSinceStartupAsDouble;
             if (scenario != null) TickScenario(now);
-            else if (Manual != null) for (int i = 0; i < hands.Length; i++) Drive(i, now, Manual(i), "lab");
+            else if (Manual != null) for (int i = 0; i < hands.Length; i++) Drive(i, ManualTime, Manual(i), "lab");
             else foreach (Hand hand in hands) TickController(hand, now);
             ReadButtons();
         }
@@ -120,20 +124,32 @@ namespace SymphonyVR.Runtime
         // Путь палочки известен заранее, поэтому долгий кадр делится на короткие шаги: удары не зависят от частоты кадров.
         private void TickScenario(double now)
         {
-            int steps = System.Math.Max(1, (int)System.Math.Ceiling((now - scenarioTime) / ScenarioStep));
-            double from = scenarioTime;
-            for (int step = 1; step <= steps; step++)
+            if (scenario.Moments != null)
             {
-                double at = from + (now - from) * step / steps, t = at - scenarioStart;
-                for (int i = 0; i < hands.Length; i++)
-                {
-                    string hit = Drive(i, at, i == 0 ? scenario.Left(t) : scenario.Right(t), "simulator");
-                    if (hit != null) ScenarioHits.Add(hit);
-                }
+                // Записанные движения повторяются образец за образцом, с теми же промежутками времени.
+                for (; scenarioSample < scenario.Moments.Count && scenario.Moments[scenarioSample] <= now - scenarioStart; scenarioSample++) StepScenario(scenario.Moments[scenarioSample]);
+            }
+            else
+            {
+                int steps = System.Math.Max(1, (int)System.Math.Ceiling((now - scenarioTime) / ScenarioStep));
+                double from = scenarioTime - scenarioStart, to = now - scenarioStart;
+                for (int step = 1; step <= steps; step++) StepScenario(from + (to - from) * step / steps);
             }
             scenarioTime = now;
             if (now - scenarioStart > scenario.Duration) scenario = null;
         }
+
+        private void StepScenario(double time)
+        {
+            for (int i = 0; i < hands.Length; i++)
+            {
+                string hit = Drive(i, scenarioStart + time, i == 0 ? scenario.Left(time) : scenario.Right(time), "simulator");
+                if (hit != null) ScenarioHits.Add(hit);
+            }
+        }
+
+        /// <summary>Начинает определение ударов заново, как после потери трекинга.</summary>
+        public void Restart() { foreach (Hand hand in hands) hand.Detector.ResetTracking(); }
 
         /// <summary>Ставит палочку кончиком в заданную точку и передаёт её тому же детектору, что и контроллер.</summary>
         private string Drive(int index, double now, Vec3? tip, string source)

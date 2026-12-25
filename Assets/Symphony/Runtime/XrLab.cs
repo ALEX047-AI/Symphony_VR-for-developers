@@ -61,7 +61,7 @@ namespace SymphonyVR.Runtime
 
         private Text Panel(Font font, Vector2 anchor, Vector2 position, Vector2 size)
         {
-            Image back = ScreenView.Box(transform, new Color(0.03f, 0.036f, 0.06f, 0.85f));
+            Image back = ScreenView.Panel(transform, new Color(0.03f, 0.036f, 0.06f, 0.85f));
             ScreenView.Place(back.rectTransform, anchor, position, size);
             Text text = ScreenView.Label(font, back.transform, 16, TextAnchor.UpperLeft, Vector2.zero, size - new Vector2(28, 20), ScreenView.Ink);
             return text;
@@ -119,6 +119,7 @@ namespace SymphonyVR.Runtime
             }
             app.Hands.Struck += OnStruck;
             app.Hands.Manual = Tip;
+            app.Stage.ShowSticks(false);
             hint.text = app.Text["lab.hint"];
         }
 
@@ -128,6 +129,7 @@ namespace SymphonyVR.Runtime
         {
             app.Hands.Struck -= OnStruck;
             app.Hands.Manual = null;
+            app.Stage.ShowSticks(!app.Hands.HeadsetActive);
             app.ResetView();
             Show(false);
             Closed?.Invoke();
@@ -157,6 +159,7 @@ namespace SymphonyVR.Runtime
             if (recording) { recording = false; Note(app.Text.Format("lab.recorded", take.Duration, take.Hits.Count)); return; }
             take = new TrajectoryTake();
             takeFrom = Time.realtimeSinceStartupAsDouble;
+            app.Hands.Restart();
             recording = true;
         }
 
@@ -182,7 +185,8 @@ namespace SymphonyVR.Runtime
                 }
             }
             else Control();
-            double now = Time.realtimeSinceStartupAsDouble - takeFrom;
+            app.Hands.ManualTime = Time.realtimeSinceStartupAsDouble;
+            double now = app.Hands.ManualTime - takeFrom;
             if (recording) { take.Add(now, Tip(0), Tip(1)); if (now > TrajectoryTake.MaxDuration) ToggleRecording(); }
             for (int i = 0; i < 2; i++)
             {
