@@ -1,0 +1,54 @@
+name: Сборка для Windows
+
+# Unity собирает только с лицензией владельца. Пока в настройках репозитория нет секретов
+# UNITY_LICENSE, UNITY_EMAIL и UNITY_PASSWORD, шаг сборки пропускается и пишет, чего не хватает.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+    steps:
+      - id: licence
+        name: Проверка лицензии Unity
+        run: |
+          if [ -n "$UNITY_LICENSE" ] && [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Сборка пропущена: добавьте секреты UNITY_LICENSE, UNITY_EMAIL и UNITY_PASSWORD (docs/BUILD_WINDOWS.md)."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.licence.outputs.ready == 'true'
+      - uses: actions/cache@v5
+        if: steps.licence.outputs.ready == 'true'
+        with:
+          path: Library
+          key: library-windows-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: library-windows-
+      - uses: game-ci/unity-builder@v4
+        if: steps.licence.outputs.ready == 'true'
+        with:
+          targetPlatform: StandaloneWindows64
+          unityVersion: 6000.3.31f1
+          buildMethod: SymphonyVR.EditorTools.ProjectBuild.BuildWindows
+          versioning: None
+          allowDirtyBuild: true
+      - uses: actions/upload-artifact@v7
+        if: steps.licence.outputs.ready == 'true'
+        with:
+          name: SymphonyVR-Windows
+          path: |
+            Builds/Windows
+            !Builds/Windows/*DoNotShip*
+            !Builds/Windows/*BackUpThisFolder*
+          retention-days: 14

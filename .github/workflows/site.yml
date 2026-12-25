@@ -1,0 +1,26 @@
+name: Сайт
+
+on:
+  push:
+    branches: [main, develop]
+    paths: ['site/**', 'Assets/Symphony/Core/**', 'tools/**', 'scripts/build-site.ps1', 'scripts/test-local.ps1', 'VERSION.txt', '.github/workflows/site.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - name: Сборка и сверка оценки ударов с ядром
+        shell: pwsh
+        run: ./scripts/build-site.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SymphonyVR-site
+          path: build/site
+          retention-days: 14

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Symphony VR — ритм-игра с виртуальной ударной установкой</title>
+<meta name="description" content="Symphony VR: сядьте за виртуальную ударную установку. Шесть композиций, композитор, уроки и концерт. Можно сыграть прямо в браузере.">
+<meta property="og:title" content="Symphony VR">
+<meta property="og:description" content="Ритм-игра с виртуальной ударной установкой">
+<meta property="og:image" content="img/arena.jpg">
+<link rel="icon" href="img/mark.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#top"><img src="img/mark.png" alt="" width="36" height="36">SYMPHONY VR</a>
+  <nav>
+    <a href="#demo" data-t="nav.demo">Сыграть</a>
+    <a href="#stages" data-t="nav.stages">Площадки</a>
+    <a href="#modes" data-t="nav.modes">Режимы</a>
+    <a href="#inside" data-t="nav.inside">Как устроено</a>
+    <a href="#team" data-t="nav.team">Команда</a>
+  </nav>
+  <button id="lang" type="button" aria-label="Switch to English">EN</button>
+</header>
+
+<main id="top">
+<section class="hero">
+  <img class="hero-image" src="img/arena.jpg" alt="Ударная установка на сцене арены, перед ней музыканты и зрители" data-ta="alt.arena" width="1920" height="1080">
+  <div class="hero-text">
+    <h1 data-t="hero.title">Сцена ваша. Держите ритм.</h1>
+    <p data-t="hero.text">Symphony VR сажает вас за виртуальную ударную установку. Ноты летят по дорожкам, вы бьёте в такт, а программа измеряет каждый удар с точностью до миллисекунд.</p>
+    <div class="actions">
+      <a class="button main" href="#demo" data-t="hero.play">Сыграть в браузере</a>
+      <a class="button" href="#download" data-t="hero.download">Версия для Windows</a>
+    </div>
+  </div>
+</section>
+
+<section id="demo" class="demo">
+  <div class="head">
+    <h2 data-t="demo.title">Попробуйте прямо здесь</h2>
+    <p data-t="demo.text">Те же композиции, карты и правила оценки, что в программе для Windows. Клавиши A S D F G или касания барабанов.</p>
+  </div>
+  <div class="screen">
+    <canvas id="stage" tabindex="0" aria-label="Игровое поле: пять дорожек и пять барабанов" data-tl="alt.canvas"></canvas>
+    <div id="hud" hidden>
+      <div class="bar"><i id="hudBar"></i></div>
+      <div class="numbers"><b id="hudScore">0</b><span id="hudAccuracy"></span></div>
+      <div id="hudCombo"></div>
+      <div id="hudJudge" aria-live="off"></div>
+    </div>
+    <div id="panel" class="over">
+      <div class="songs" role="group" aria-label="Композиции" data-tl="demo.songs">
+        <button type="button" data-song="first-step"><img src="img/first-step.jpg" alt=""><b data-t="song.first-step">Первый шаг</b><span><span data-t="genre.pop">поп</span>, 90 BPM</span></button>
+        <button type="button" data-song="neon-avenue"><img src="img/neon-avenue.jpg" alt=""><b data-t="song.neon-avenue">Неоновый проспект</b><span><span data-t="genre.synthwave">синтвейв</span>, 120 BPM</span></button>
+        <button type="button" data-song="north-wind"><img src="img/north-wind.jpg" alt=""><b data-t="song.north-wind">Северный ветер</b><span><span data-t="genre.waltz">вальс</span>, 132 BPM</span></button>
+        <button type="button" data-song="granite-reef"><img src="img/granite-reef.jpg" alt=""><b data-t="song.granite-reef">Гранитный риф</b><span><span data-t="genre.rock">рок</span>, 140 BPM</span></button>
+        <button type="button" data-song="midnight-swing"><img src="img/midnight-swing.jpg" alt=""><b data-t="song.midnight-swing">Полночный свинг</b><span><span data-t="genre.jazz">джаз</span>, 126 BPM</span></button>
+        <button type="button" data-song="hall-at-dawn"><img src="img/hall-at-dawn.jpg" alt=""><b data-t="song.hall-at-dawn">Рассвет над залом</b><span><span data-t="genre.orchestral">оркестр</span>, 76 BPM</span></button>
+      </div>
+      <div class="start">
+        <div class="levels" role="group" aria-label="Сложность" data-tl="demo.level">
+          <button type="button" data-level="easy" aria-pressed="true" data-t="level.easy">Легко</button>
+          <button type="button" data-level="normal" aria-pressed="false" data-t="level.normal">Нормально</button>
+          <button type="button" data-level="hard" aria-pressed="false" data-t="level.hard">Сложно</button>
+        </div>
+        <button type="button" id="play" class="button main" data-t="demo.start">Играть</button>
+      </div>
+      <p id="demoError" hidden data-t="demo.error">Звук не загрузился. Обновите страницу и попробуйте ещё раз.</p>
+    </div>
+    <div id="wait" class="over center" hidden><p data-t="demo.wait">Готовим звук…</p></div>
+    <div id="pause" class="over center" hidden><h3 data-t="demo.pause">Пауза</h3><div class="actions"><button type="button" id="resume" class="button main" data-t="demo.resume">Продолжить</button><button type="button" id="leave" class="button" data-t="demo.leave">Закончить</button></div></div>
+    <div id="results" class="over center" hidden>
+      <h3 id="rTitle"></h3>
+      <div class="result"><div id="rRank" aria-label="Ранг"></div>
+        <dl>
+          <div><dt data-t="r.score">Очки</dt><dd id="rScore"></dd></div><div><dt data-t="r.accuracy">Точность</dt><dd id="rAccuracy"></dd></div><div><dt data-t="r.combo">Лучшее комбо</dt><dd id="rCombo"></dd></div><div><dt data-t="r.mean">Отклонение</dt><dd id="rMean"></dd></div>
+          <div><dt data-t="perfect">Отлично</dt><dd id="rPerfect"></dd></div><div><dt data-t="good">Хорошо</dt><dd id="rGood"></dd></div><div><dt data-t="r.miss">Пропущено</dt><dd id="rMiss"></dd></div>
+        </dl>
+      </div>
+      <div class="actions"><button type="button" id="again" class="button main" data-t="demo.again">Ещё раз</button><button type="button" id="other" class="button" data-t="demo.other">Другая композиция</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="stages">
+  <div class="head"><h2 data-t="stages.title">Три площадки, у каждой свой звук</h2></div>
+  <figure class="wide"><img src="img/hall.jpg" alt="Концертный зал с органом, балконами и люстрами" data-ta="alt.hall" loading="lazy" width="1920" height="1080"><figcaption><b data-t="stages.hall">Концертный зал</b><span data-t="stages.hall.text">Орган, балконы и люстры. Барабаны звучат с тёплым долгим отзвуком.</span></figcaption></figure>
+  <div class="pair">
+    <figure><img src="img/arena-2.jpg" alt="Арена с лучами прожекторов и экраном" data-ta="alt.arena2" loading="lazy" width="1920" height="1080"><figcaption><b data-t="stages.arena">Арена</b><span data-t="stages.arena.text">Прожекторы движутся по тактам, экран показывает музыку, зрители прыгают в ритм.</span></figcaption></figure>
+    <figure><img src="img/studio.jpg" alt="Учебная студия с паркетом и гитарами на стене" data-ta="alt.studio" loading="lazy" width="1920" height="1080"><figcaption><b data-t="stages.studio">Учебная студия</b><span data-t="stages.studio.text">Спокойный свет и сухой звук, в котором слышна каждая неточность.</span></figcaption></figure>
+  </div>
+</section>
+
+<section id="modes">
+  <div class="head"><h2 data-t="modes.title">Не только сыграть песню</h2></div>
+  <ul class="modes">
+    <li><h3 data-t="modes.composer">Композитор</h3><p data-t="modes.composer.text">Назовите номер от 0 до 99 999 и стиль, и программа сочинит композицию с партией ударных. Один и тот же номер всегда даёт одну и ту же музыку.</p></li>
+    <li><h3 data-t="modes.training">Обучение</h3><p data-t="modes.training.text">Уроки под метроном, разучивание фрагмента в медленном темпе и план занятий, составленный по вашим ошибкам.</p></li>
+    <li><h3 data-t="modes.echo">Эхо</h3><p data-t="modes.echo.text">Программа играет такт, вы повторяете его на слух. Нот на экране нет.</p></li>
+    <li><h3 data-t="modes.concert">Концерт</h3><p data-t="modes.concert.text">Программа вечера на разных площадках с общим счётом. Состав можно собрать самому.</p></li>
+    <li><h3 data-t="modes.rival">Соперник и дуэт</h3><p data-t="modes.rival.text">Дуэль с виртуальным барабанщиком, который подстраивается под вас, или игра вдвоём на одной клавиатуре.</p></li>
+    <li><h3 data-t="modes.create">Творчество</h3><p data-t="modes.create.text">Редактор карт для своей музыки и мастерская, где из шагов складывается собственный ритм.</p></li>
+  </ul>
+  <div class="pair">
+    <figure><img src="img/composer.jpg" alt="Экран композитора" data-ta="alt.composer" loading="lazy" width="1920" height="1080"></figure>
+    <figure><img src="img/results.jpg" alt="Экран результатов" data-ta="alt.results" loading="lazy" width="1920" height="1080"></figure>
+  </div>
+</section>
+
+<section id="inside">
+  <div class="head"><h2 data-t="inside.title">Как устроена точность</h2><p data-t="inside.text">Время удара берётся из события ввода, а не из кадра. Поэтому оценка одинакова и на быстром, и на медленном компьютере.</p></div>
+  <div class="windows" role="img" aria-label="Окна оценки: отлично до 50 мс, хорошо до 120 мс" data-tl="inside.chart">
+    <div class="scale"><i class="good"></i><i class="perfect"></i><i class="note"></i></div>
+    <div class="marks"><span>−120</span><span>−50</span><span data-t="inside.note">нота</span><span>+50</span><span>+120 <span data-t="ms">мс</span></span></div>
+    <p><b class="p" data-t="perfect">Отлично</b> <span data-t="inside.perfect">до 50 мс, 100 очков</span> <b class="g" data-t="good">Хорошо</b> <span data-t="inside.good">до 120 мс, 50 очков</span></p>
+  </div>
+  <dl class="facts">
+    <div><dt data-t="facts.sound">Звук</dt><dd data-t="facts.sound.text">Музыка и ударные синтезируются программой. Чужих записей нет.</dd></div>
+    <div><dt data-t="facts.models">Модели</dt><dd data-t="facts.models.text">Установка, люди и площадки построены из формул, поэтому вся программа занимает мало места.</dd></div>
+    <div><dt data-t="facts.tests">Проверка</dt><dd data-t="facts.tests.text">Ядро проверяют автоматические тесты, а готовую сборку проходит робот: играет композицию и сверяет звук с часами.</dd></div>
+    <div><dt data-t="facts.vr">Шлем</dt><dd data-t="facts.vr.text">Управление палочками через OpenXR написано и проверено на модели движений. Испытания на Meta Quest 3 впереди.</dd></div>
+  </dl>
+</section>
+
+<section id="download" class="download">
+  <div>
+    <h2 data-t="dl.title">Symphony VR для Windows</h2>
+    <p data-t="dl.text">Windows 10 или 11, 64 бита. Установка не нужна: распакуйте архив и запустите SymphonyVR.exe.</p>
+    <p class="muted"><span data-t="dl.version">Версия</span> {{VERSION}}</p>
+  </div>
+  <a class="button main" id="get" href="{{DOWNLOAD}}" data-t="dl.button">Скачать</a>
+  <p id="noget" class="muted" hidden data-t="dl.none">Архив лежит рядом с сайтом, в папке «Программа для Windows».</p>
+</section>
+
+<section id="team">
+  <div class="head"><h2 data-t="team.title">Команда</h2></div>
+  <ul class="team">
+    <li><b data-t="team.s">Сухарев Александр Алексеевич</b><span data-t="team.s.role">Автор и куратор проекта</span></li>
+    <li><b data-t="team.t">Телепнёв Фёдор</b><span data-t="team.member">Участник команды</span></li>
+    <li><b data-t="team.o">Ожерельев Ярослав</b><span data-t="team.member">Участник команды</span></li>
+    <li><b data-t="team.p">Сергеев Прохор</b><span data-t="team.member">Участник команды</span></li>
+  </ul>
+</section>
+</main>
+<footer><span>Symphony VR, 2026</span><a href="#top" data-t="footer.top">Наверх</a></footer>
+<script src="js/text.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/demo.js"></script>
+</body>
+</html>
