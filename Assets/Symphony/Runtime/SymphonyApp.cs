@@ -10,9 +10,9 @@ namespace SymphonyVR.Runtime
 {
     /// <summary>Состояние приложения и связь подсистем. Единственный компонент, который нужен в сцене.</summary>
     [DefaultExecutionOrder(-100)]
-    public sealed class SymphonyApp : MonoBehaviour
+    public sealed partial class SymphonyApp : MonoBehaviour
     {
-        private enum Mode { Menu, Loading, Playing, Paused, FreePlay, Calibration, Sandbox, Diagnostics }
+        private enum Mode { Menu, Loading, Playing, Paused, FreePlay, Calibration, Sandbox, Diagnostics, Studio }
 
         private const double LeadIn = 2.5;
         private const double CalibrationBeat = 0.5;
@@ -21,8 +21,8 @@ namespace SymphonyVR.Runtime
         private Mode mode;
         private Action goBack;
         private IReadOnlyList<DemoSong> songs;
-        private DemoSong song;
-        private RivalLevel rivalLevel;
+        private Performance current;
+        private TempoMap tempo;
         private GameSession session, rival;
         private RecordedInputProvider rivalInput;
         private readonly List<GameAction> rivalActions = new List<GameAction>();
@@ -36,7 +36,7 @@ namespace SymphonyVR.Runtime
 
         public bool IsPlaying => mode == Mode.Playing;
         public bool IsPaused => mode == Mode.Paused;
-        public Beatmap CurrentMap => song?.Map;
+        public Beatmap CurrentMap => current?.Track.Map;
         public SessionReport LastReport { get; private set; }
 
         public PlayerProfile Profile { get; private set; }
@@ -47,6 +47,8 @@ namespace SymphonyVR.Runtime
         public ScreenView Screen { get; private set; }
         public DesktopInput Desktop { get; private set; }
         public Camera View { get; private set; }
+        public StudioView Studio { get; private set; }
+        public UserLibrary Library { get; private set; }
 
         /// <summary>Удар после выбора источника: инструмент, системное время, сила, источник.</summary>
         public event Action<string, double, double, string> Struck;
@@ -58,6 +60,8 @@ namespace SymphonyVR.Runtime
             if (store.LastProblem.Length > 0) Debug.LogWarning("Профиль восстановлен: " + store.LastProblem);
             LoadLanguage();
             songs = DemoSong.CreateAll();
+            Library = new UserLibrary(Path.Combine(DataFolder, "Songs"));
+            ReloadLibrary();
 
             View = Camera.main;
             if (View == null)
@@ -73,13 +77,18 @@ namespace SymphonyVR.Runtime
             View.transform.rotation = Quaternion.Euler(20, 0, 0);
 
             Audio = Child<AudioDirector>("Audio");
-            Audio.RenderInBackground(songs);
+            Audio.Request(library[0]);
             Stage = Child<StageView>("Stage");
             Hands = Child<Hands>("Hands");
             Desktop = Child<DesktopInput>("Desktop input");
             ApplySettings();
             Screen = Child<ScreenView>("Screen");
             Screen.Build(Hands.HeadsetActive, View);
+            Studio = Child<StudioView>("Studio");
+            Studio.Build(this);
+            Studio.Closed += ShowStudio;
+            Studio.TestRequested += TestStudioMap;
+            Studio.PropertiesRequested += ShowStudioProperties;
             Desktop.Struck += (id, time, source) => OnStruck(id, time, 0.8, source);
             Hands.Struck += OnStruck;
             ShowMain();
@@ -121,15 +130,29 @@ namespace SymphonyVR.Runtime
         {
             Audio.Tick();
             Hands.Tick();
-            string clicked = Desktop.PadUnderPointer(View, Stage.Pads);
-            if (clicked != null) OnStruck(clicked, Time.realtimeSinceStartupAsDouble, 0.8, "mouse");
+            if (Desktop.StatsToggled) Screen.ToggleStats();
 
             if (mode == Mode.Playing) UpdatePlaying();
+            else if (mode == Mode.FreePlay) UpdateFreePlay();
             else if (mode == Mode.Calibration && Audio.Clock.Position > CalibrationBeat * CalibrationBeats) FinishCalibration();
-            if (Desktop.Rebinding || mode == Mode.Diagnostics) return;
+            if (mode != Mode.Playing && mode != Mode.Paused) Stage.ShowBeat(Time.timeAsDouble * 1.2, 4, false);
+            TurnView();
+            if (Desktop.Rebinding || Desktop.Typing || mode == Mode.Diagnostics || (mode == Mode.Studio && !Screen.MenuVisible)) return;
 
-            if ((Desktop.Back || Hands.Back) && goBack != null) goBack();
-            else if (mode != Mode.Playing && mode != Mode.Loading) Screen.Navigate(Desktop.MenuStep + Hands.MenuStep, Desktop.Confirm || Hands.Confirm);
+            bool overMenu = Screen.PointerTick(Desktop.Pointer, Desktop.Clicked && mode != Mode.Loading, Desktop.Wheel);
+            string clicked = overMenu ? null : Desktop.PadUnderPointer(View, Stage.Pads);
+            if (clicked != null) OnStruck(clicked, Time.realtimeSinceStartupAsDouble, 0.8, "mouse");
+            else if ((Desktop.Back || Hands.Back) && goBack != null) goBack();
+            else if (mode != Mode.Playing && mode != Mode.Loading)
+                Screen.Navigate(Desktop.MenuStep + Hands.MenuStep, Desktop.MenuSide + Hands.MenuSide, Desktop.Confirm || Hands.Confirm);
+        }
+
+        // Пока меню открыто слева, камера повёрнута так, чтобы установка была видна справа.
+        private void TurnView()
+        {
+            if (Hands.HeadsetActive) return;
+            Quaternion target = Quaternion.Euler(20, Screen.MenuVisible ? -17 : 0, 0);
+            View.transform.rotation = Quaternion.Slerp(View.transform.rotation, target, 1 - Mathf.Exp(-6 * Time.unscaledDeltaTime));
         }
 
         private void UpdatePlaying()
@@ -138,7 +161,14 @@ namespace SymphonyVR.Runtime
             if (headLostFor > 1) { Pause(); return; }
             double time = Audio.Clock.Position;
             session.Update(time);
-            Stage.ShowNotes(session.Engine, time - Profile.LatencyMs / 1000 - song.Map.TimingOffset);
+            Beatmap map = current.Track.Map;
+            double shown = time - Profile.LatencyMs / 1000 - map.TimingOffset, beat = tempo.TimeToBeat(shown);
+            Stage.ShowNotes(session.Engine, shown);
+            Stage.ShowBeat(Math.Max(0, beat), map.BeatsPerBar, time >= 0);
+            Screen.ShowProgress((float)(time / map.Duration));
+            // Отсчёт долей до начала музыки, а если вступление пустое — до первой ноты.
+            double first = map.Notes.Count == 0 ? 0 : tempo.TimeToBeat(map.Notes[0].Time), left = first - beat;
+            Screen.ShowCount(left > 0.02 && left <= map.BeatsPerBar && session.Engine.ResolvedCount == 0 ? Math.Ceiling(left - 0.02).ToString("F0") : "");
             if (rival != null)
             {
                 rivalActions.Clear();
@@ -154,11 +184,13 @@ namespace SymphonyVR.Runtime
 
         private void OnStruck(string instrument, double realTime, double velocity, string source)
         {
-            if (mode == Mode.Paused || mode == Mode.Loading) return;
+            if (mode == Mode.Paused || mode == Mode.Loading || Desktop.Typing || (mode == Mode.Studio && Screen.MenuVisible)) return;
             StrikePad pad = Stage.Pads.First(p => p.Instrument == instrument);
             Audio.PlayDrum(instrument, pad.Center.ToUnity(), velocity);
             Stage.Flash(instrument, velocity);
             if (mode == Mode.Playing) session.Submit(new GameAction(Audio.SongTimeAt(realTime), instrument, source, velocity));
+            else if (mode == Mode.FreePlay) RecordFree(instrument, realTime, velocity);
+            else if (mode == Mode.Studio) Studio.Strike(instrument, Audio.SongTimeAt(realTime));
             else if (mode == Mode.Calibration)
             {
                 calibrator.AddTap(Audio.SongTimeAt(realTime));
@@ -176,29 +208,48 @@ namespace SymphonyVR.Runtime
 
         // ---------- Игра ----------
 
-        private void StartSong(DemoSong value, RivalLevel level)
+        /// <summary>Одно исполнение: что играть, с кем, что сделать с результатом и куда вернуться.</summary>
+        private sealed class Performance
         {
-            song = value;
-            rivalLevel = level;
+            public Track Track;
+            public RivalLevel Rival;
+            public bool Ranked;                                // записывать рекорд и историю
+            public Func<SessionReport, string> Completed;      // дополнительный текст итогов
+            public Func<List<MenuItem>> Next;                  // строки меню итогов перед «Сначала»
+            public Action Exit;
+        }
+
+        private void Play(Performance performance)
+        {
+            current = performance;
             StartCoroutine(LoadAndPlay());
         }
 
         private IEnumerator LoadAndPlay()
         {
+            Track track = current.Track;
             mode = Mode.Loading;
             goBack = null;
-            Screen.ShowMenu(song.Map.Title, Text["loading"], new List<MenuItem>());
-            yield return null; // дать кадру показать сообщение до синтеза
-            Audio.Prepare(song);
+            Audio.StopSong();
+            Screen.ShowMenu(track.Map.Title, Text["loading"], new List<MenuItem>());
+            string problem = null;
+            yield return Audio.Load(track, p => problem = p);
+            if (problem != null)
+            {
+                mode = Mode.Menu;
+                ShowInfo("error", problem, current.Exit);
+                yield break;
+            }
             LastReport = null;
-            session = new GameSession(song.Map, null, Profile.LatencyMs);
+            tempo = track.Map.CreateTempoMap();
+            session = new GameSession(track.Map, null, Profile.LatencyMs);
             session.Judged += OnJudged;
             session.Engine.NoteMissed += i => Screen.ShowJudgement(Text["grade.Miss"], new Color(0.6f, 0.62f, 0.7f));
             rival = null;
-            if (rivalLevel != null)
+            if (current.Rival != null)
             {
-                rival = new GameSession(song.Map);
-                rivalInput = new RecordedInputProvider(VirtualPlayer.Perform(song.Map, rivalLevel, (ulong)DateTime.UtcNow.Ticks));
+                rival = new GameSession(track.Map);
+                rivalInput = new RecordedInputProvider(VirtualPlayer.Perform(track.Map, current.Rival, (ulong)DateTime.UtcNow.Ticks));
             }
             Screen.HideMenu();
             headLostFor = 0;
@@ -216,8 +267,8 @@ namespace SymphonyVR.Runtime
             Screen.ShowMenu(Text["pause"], "", new List<MenuItem>
             {
                 Item("pause.resume", Resume),
-                Item("pause.restart", () => { Audio.StopSong(); StartSong(song, rivalLevel); }),
-                Item("pause.quit", ShowMain)
+                Item("pause.restart", () => Play(current)),
+                Item("pause.exit", () => { ClearStage(); current.Exit(); })
             });
         }
 
@@ -233,27 +284,43 @@ namespace SymphonyVR.Runtime
         private void OnApplicationFocus(bool focused) { if (!focused && SmokeFolder == null) Pause(); }
         private void OnApplicationPause(bool paused) { if (paused) Pause(); }
 
+        private void ClearStage()
+        {
+            Audio.StopSong();
+            Stage.ShowNotes(null, 0);
+            Screen.ShowScore("");
+            Screen.ShowCount("");
+            Screen.ShowProgress(-1);
+            mode = Mode.Menu;
+        }
+
         private void ShowResults()
         {
             SessionReport r = session.Finish();
             LastReport = r;
-            Audio.StopSong();
-            Stage.ShowNotes(null, 0);
-            bool record = Profile.Submit(r);
-            Save();
-            SaveReplay();
+            ClearStage();
+            bool record = current.Ranked && Profile.Submit(r);
+            List<string> awards = current.Ranked ? Profile.Record(r, DateTime.UtcNow) : new List<string>();
             string text = Text.Format("results.body", r.Score, r.Rank, r.Accuracy * 100, r.MaxCombo, r.Perfect, r.Good, r.Miss, r.ExtraHits, r.MeanErrorMs, r.StdDevMs);
+            text += "\n" + string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Text["instrument." + i.Instrument] + " " + i.Hits + "/" + i.Notes));
             if (rival != null)
             {
                 int other = rival.Finish().Score;
                 text += "\n" + Text.Format(r.Score > other ? "results.win" : r.Score < other ? "results.lose" : "results.draw", r.Score, other);
             }
             if (record) text += "\n" + Text["results.record"];
+            string extra = current.Completed?.Invoke(r);
+            if (!string.IsNullOrEmpty(extra)) text += "\n" + extra;
+            awards.AddRange(Profile.UpdateAchievements());
+            foreach (string id in awards) text += "\n" + Text.Format("achievement.new", Text["achievement." + id]);
+            Save();
+            SaveReplay();
             foreach (Advice a in Coach.Analyze(session.Engine).Take(3)) text += "\n• " + Describe(a);
-            mode = Mode.Menu;
-            goBack = ShowMain;
-            Screen.ShowScore("");
-            Screen.ShowMenu(Text["results"], text, new List<MenuItem> { Item("pause.restart", () => StartSong(song, rivalLevel)), Item("pause.quit", ShowMain) });
+            goBack = current.Exit;
+            List<MenuItem> items = current.Next?.Invoke() ?? new List<MenuItem>();
+            items.Add(Item("pause.restart", () => Play(current)));
+            items.Add(Item("menu.back", current.Exit));
+            Screen.ShowMenu(Text["results"], text, items, 0);
         }
 
         private string Describe(Advice a)
@@ -268,154 +335,6 @@ namespace SymphonyVR.Runtime
         {
             try { File.WriteAllText(Path.Combine(DataFolder, "last-replay.json"), session.Recording.Write()); }
             catch (IOException ex) { Debug.LogWarning("Запись игры не сохранена: " + ex.Message); }
-        }
-
-        // ---------- Экраны ----------
-
-        private MenuItem Item(string key, Action run) => new MenuItem(() => Text[key], run);
-
-        public void ShowMain()
-        {
-            Audio.StopSong();
-            Stage.ShowNotes(null, 0);
-            Screen.ShowScore("");
-            mode = Mode.Menu;
-            goBack = null;
-            var items = new List<MenuItem>
-            {
-                Item("menu.play", () => ShowSongs(null)), Item("menu.rival", ShowRivals), Item("menu.free", ShowFreePlay),
-                Item("menu.settings", ShowSettings), Item("menu.sandbox", () => ShowSandbox("")), Item("menu.diagnostics", StartDiagnostics),
-                Item("menu.about", () => ShowInfo("menu.about", Text.Format("about", Application.version)))
-            };
-            if (!Application.isMobilePlatform) items.Add(Item("menu.quit", Application.Quit));
-            Screen.ShowMenu(Text["title"], Text["menu.hint"], items);
-        }
-
-        private void ShowInfo(string title, string text)
-        {
-            goBack = ShowMain;
-            Screen.ShowMenu(Text[title], text, new List<MenuItem> { Item("menu.back", ShowMain) });
-        }
-
-        private void ShowRivals()
-        {
-            goBack = ShowMain;
-            List<MenuItem> items = RivalLevel.All.Select(level => Item("level." + level.Name, () => ShowSongs(level))).ToList();
-            items.Add(Item("menu.back", ShowMain));
-            Screen.ShowMenu(Text["menu.rival"], "", items);
-        }
-
-        private void ShowSongs(RivalLevel level)
-        {
-            goBack = ShowMain;
-            var items = new List<MenuItem>();
-            foreach (DemoSong s in songs)
-            {
-                string label = Text.Format("song.line", s.Map.Title, Text["difficulty." + s.Map.Difficulty], s.Map.Bpm, s.Map.Notes.Count);
-                if (Profile.Best.TryGetValue(s.Map.TrackId, out BestResult best)) label += ", " + Text.Format("song.best", best.Score);
-                DemoSong chosen = s;
-                items.Add(new MenuItem(() => label, () => StartSong(chosen, level)));
-            }
-            items.Add(Item("menu.back", ShowMain));
-            Screen.ShowMenu(Text[level == null ? "menu.play" : "menu.rival"], "", items);
-        }
-
-        private void ShowFreePlay()
-        {
-            mode = Mode.FreePlay;
-            goBack = ShowMain;
-            Screen.HideMenu();
-            Screen.ShowScore(Text.Format("free.hint", string.Join("\n", InstrumentIds.Basic.Select((id, i) => Desktop.KeyName(i) + " — " + Text["instrument." + id]))));
-        }
-
-        private void ShowSettings()
-        {
-            mode = Mode.Menu;
-            goBack = ShowMain;
-            MenuItem Setting(Func<string> label, Action change) => new MenuItem(label, () => { change(); ApplySettings(); Save(); ShowSettings(); });
-            string YesNo(bool v) => Text[v ? "on" : "off"];
-            double Cycle(double v, double min, double max, double step) => v + step > max + 1e-6 ? min : Math.Round(v + step, 3);
-            Screen.ShowMenu(Text["menu.settings"], "", new List<MenuItem>
-            {
-                new MenuItem(() => Text.Format("settings.calibrate", Profile.LatencyMs), StartCalibration),
-                Setting(() => Text.Format("settings.music", Profile.MusicVolume * 100), () => Profile.MusicVolume = Cycle(Profile.MusicVolume, 0, 1, 0.1)),
-                Setting(() => Text.Format("settings.drums", Profile.DrumVolume * 100), () => Profile.DrumVolume = Cycle(Profile.DrumVolume, 0, 1, 0.1)),
-                Setting(() => Text.Format("settings.speed", Profile.NoteSpeed), () => Profile.NoteSpeed = Cycle(Profile.NoteSpeed, 0.5, 2, 0.25)),
-                Setting(() => Text.Format("settings.height", Profile.HeightOffset * 100), () => Profile.HeightOffset = Cycle(Profile.HeightOffset, -0.3, 0.3, 0.05)),
-                Setting(() => Text.Format("settings.left", YesNo(Profile.LeftHanded)), () => Profile.LeftHanded = !Profile.LeftHanded),
-                Setting(() => Text.Format("settings.seated", YesNo(Profile.Seated)), () => Profile.Seated = !Profile.Seated),
-                Setting(() => Text.Format("settings.effects", YesNo(Profile.ReducedEffects)), () => Profile.ReducedEffects = !Profile.ReducedEffects),
-                Setting(() => Text["settings.language"], () => { Profile.Language = Profile.Language == "en" ? "ru" : "en"; LoadLanguage(); }),
-                Item("settings.keys", () => ShowKeys("")),
-                Setting(() => Text["settings.reset"], () => { store.Delete(); Profile = new PlayerProfile(); LoadLanguage(); }),
-                Item("menu.back", ShowMain)
-            });
-        }
-
-        private void ShowKeys(string note)
-        {
-            goBack = ShowSettings;
-            var items = new List<MenuItem>();
-            for (int i = 0; i < InstrumentIds.Basic.Count; i++)
-            {
-                int index = i;
-                items.Add(new MenuItem(() => Text.Format("settings.key", Text["instrument." + InstrumentIds.Basic[index]], Desktop.KeyName(index)),
-                    () => { ShowKeys(Text["settings.press"]); Desktop.Rebind(index, () => ShowKeys("")); }));
-            }
-            items.Add(Item("menu.back", ShowSettings));
-            Screen.ShowMenu(Text["settings.keys"], note, items);
-        }
-
-        private void StartCalibration()
-        {
-            calibrator = new LatencyCalibrator(CalibrationBeat);
-            Audio.Prepare("calibration", () => LatencyCalibrator.ClickTrack(CalibrationBeat, CalibrationBeats));
-            Audio.StartSong(1);
-            mode = Mode.Calibration;
-            goBack = () => { Audio.StopSong(); ShowSettings(); };
-            Screen.ShowMenu(Text["menu.settings"], Text.Format("calibration", 0), new List<MenuItem>());
-        }
-
-        private void FinishCalibration()
-        {
-            Audio.StopSong();
-            mode = Mode.Menu;
-            bool ok = calibrator.TryGetLatency(out double latency, out double spread);
-            if (ok) { Profile.LatencyMs = Math.Round(latency); Save(); }
-            goBack = ShowSettings;
-            Screen.ShowMenu(Text["menu.settings"], ok ? Text.Format("calibration.done", latency, spread) : Text["calibration.failed"],
-                new List<MenuItem> { Item("menu.back", ShowSettings) });
-        }
-
-        private void ShowSandbox(string result)
-        {
-            mode = Mode.Sandbox;
-            goBack = ShowMain;
-            var items = new List<MenuItem>();
-            foreach (XrScenario s in XrScenario.All(Stage.Pads))
-            {
-                XrScenario chosen = s;
-                items.Add(new MenuItem(() => chosen.Id, () => StartCoroutine(RunScenario(chosen))));
-            }
-            items.Add(Item("menu.back", ShowMain));
-            Screen.ShowMenu(Text["menu.sandbox"], result.Length > 0 ? result : Text["sandbox.note"], items);
-        }
-
-        private IEnumerator RunScenario(XrScenario scenario)
-        {
-            Screen.HideMenu();
-            goBack = null;
-            Hands.RunScenario(scenario);
-            while (Hands.ScenarioRunning) yield return null;
-            bool ok = Hands.ScenarioHits.SequenceEqual(scenario.Expected);
-            ShowSandbox(Text.Format("sandbox.result", scenario.Id, string.Join(", ", scenario.Expected), string.Join(", ", Hands.ScenarioHits), Text[ok ? "sandbox.pass" : "sandbox.fail"]));
-        }
-
-        private void StartDiagnostics()
-        {
-            if (!Hands.HeadsetActive) { ShowInfo("menu.diagnostics", Text["diag.noheadset"]); return; }
-            mode = Mode.Diagnostics;
-            StartCoroutine(new QuestDiagnostics(this, songs[0]).Run(summary => ShowInfo("menu.diagnostics", summary)));
         }
     }
 }

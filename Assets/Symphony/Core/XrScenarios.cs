@@ -104,6 +104,7 @@ namespace SymphonyVR.Core
     {
         private readonly List<double> frames = new List<double>();
         public int Count => frames.Count;
+        public void Clear() => frames.Clear();
         public void Add(double seconds) { if (Guard.IsFinite(seconds) && seconds > 0) frames.Add(seconds); }
         public double AverageFps => frames.Count == 0 ? 0 : frames.Count / frames.Sum();
 

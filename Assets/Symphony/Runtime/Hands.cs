@@ -33,6 +33,7 @@ namespace SymphonyVR.Runtime
         public bool HeadTracked { get; private set; }
         public bool LastHapticSent { get; private set; }
         public int MenuStep { get; private set; }     // -1 вверх, +1 вниз — однократно на отклонение
+        public int MenuSide { get; private set; }
         public bool Confirm { get; private set; }
         public bool Back { get; private set; }
         public bool IsTracked(int hand) => hands[hand].Tracked;
@@ -131,18 +132,20 @@ namespace SymphonyVR.Runtime
 
         private void ReadButtons()
         {
-            float stick = 0;
+            float stick = 0, side = 0;
             bool confirm = false, back = false;
             foreach (Hand hand in hands)
             {
                 InputDevice device = InputDevices.GetDeviceAtXRNode(hand.Node);
                 if (!device.isValid) continue;
                 if (device.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 axis) && Mathf.Abs(axis.y) > Mathf.Abs(stick)) stick = axis.y;
+                if (Mathf.Abs(axis.x) > Mathf.Abs(side)) side = axis.x;
                 if (device.TryGetFeatureValue(CommonUsages.primaryButton, out bool a)) confirm |= a;
                 if (device.TryGetFeatureValue(CommonUsages.secondaryButton, out bool b)) back |= b;
             }
-            bool moved = Mathf.Abs(stick) > 0.6f;
-            MenuStep = moved && !menuHeld ? (stick > 0 ? -1 : 1) : 0;
+            bool sideways = Mathf.Abs(side) > Mathf.Abs(stick), moved = Mathf.Max(Mathf.Abs(stick), Mathf.Abs(side)) > 0.6f;
+            MenuSide = moved && !menuHeld && sideways ? (side > 0 ? 1 : -1) : 0;
+            MenuStep = moved && !menuHeld && !sideways ? (stick > 0 ? -1 : 1) : 0;
             Confirm = confirm && !confirmHeld;
             Back = back && !backHeld;
             menuHeld = moved;

@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using SymphonyVR.Core;
 using UnityEngine;
@@ -10,6 +12,7 @@ namespace SymphonyVR.Runtime
     {
         private const int Voices = 16;
         private const double ResumeDelay = 0.25;
+        private const int CachedClips = 8;   // минута звука в памяти занимает около 10 МБ
         private readonly SmoothedAudioTime time = new SmoothedAudioTime();
         private readonly Dictionary<string, AudioClip> drums = new Dictionary<string, AudioClip>();
         private readonly Dictionary<string, AudioClip> songs = new Dictionary<string, AudioClip>();
@@ -43,25 +46,81 @@ namespace SymphonyVR.Runtime
         /// <summary>Позиция композиции для метки системных часов события ввода.</summary>
         public double SongTimeAt(double realTime) => Clock.PositionAt(time.At(realTime));
 
-        /// <summary>Синтезирует композиции в фоне, чтобы их запуск не останавливал кадр.</summary>
-        public void RenderInBackground(IEnumerable<DemoSong> list)
+        /// <summary>Начинает подготовку звука в фоне: синтез и чтение файла не останавливают кадр.</summary>
+        public void Request(Track track)
         {
-            foreach (DemoSong song in list)
-                if (!rendering.ContainsKey(song.Map.TrackId)) rendering[song.Map.TrackId] = Task.Run(song.RenderBacking);
+            if (!songs.ContainsKey(track.AudioId) && !rendering.ContainsKey(track.AudioId)) rendering[track.AudioId] = Task.Run(track.Render);
         }
 
-        public void Prepare(DemoSong song) => Prepare(song.Map.TrackId, () =>
-            rendering.TryGetValue(song.Map.TrackId, out Task<float[]> task) ? task.GetAwaiter().GetResult() : song.RenderBacking());
+        /// <summary>Ждёт готовности звука. В done приходит null или текст ошибки.</summary>
+        public IEnumerator Load(Track track, System.Action<string> done)
+        {
+            Request(track);
+            while (rendering.TryGetValue(track.AudioId, out Task<float[]> task) && !task.IsCompleted) yield return null;
+            string problem = null;
+            try { Prepare(track.AudioId, track.Render); }
+            catch (System.Exception ex) when (ex is System.IO.IOException || ex is System.UnauthorizedAccessException) { problem = ex.Message; }
+            done(problem);
+        }
 
         public void Prepare(string id, System.Func<float[]> render)
         {
-            if (!songs.TryGetValue(id, out AudioClip clip)) songs[id] = clip = CreateClip(id, render());
+            if (!songs.TryGetValue(id, out AudioClip clip))
+            {
+                if (rendering.TryGetValue(id, out Task<float[]> task)) { rendering.Remove(id); clip = CreateClip(id, task.GetAwaiter().GetResult()); }
+                else clip = CreateClip(id, render());
+                foreach (string old in songs.Keys.Where(k => songs[k] != music.clip).Take(System.Math.Max(0, songs.Count + 1 - CachedClips)).ToList())
+                {
+                    Destroy(songs[old]);
+                    songs.Remove(old);
+                }
+                songs[id] = clip;
+            }
             music.Stop();
             music.clip = clip;
         }
 
+        /// <summary>Забывает звук, который изменился: другая запись или другая карта.</summary>
+        public void Forget(string id)
+        {
+            if (!songs.TryGetValue(id, out AudioClip clip)) return;
+            if (music.clip == clip) { StopSong(); music.clip = null; }
+            songs.Remove(id);
+            Destroy(clip);
+        }
+
+        /// <summary>Бесконечный метроном для свободной игры: повтор такта без разрыва.</summary>
+        public void StartLoop(double leadIn, bool audible)
+        {
+            StartSong(leadIn);
+            music.loop = true;
+            music.mute = !audible;
+        }
+
+        public bool MusicMuted { get => music.mute; set => music.mute = value; }
+
+        /// <summary>Запуск с произвольного места, например из редактора карт или для предпрослушивания.</summary>
+        public void StartAt(double position)
+        {
+            StartSong(0.12);
+            position = System.Math.Max(0, System.Math.Min(position, music.clip.length - 0.05));
+            music.Stop();
+            Clock.Seek(position - 0.12);
+            music.timeSamples = (int)(position * music.clip.frequency);
+            music.PlayScheduled(Clock.Origin + position);
+        }
+
+        /// <summary>Отсчёты подготовленной музыки: волна в редакторе карт.</summary>
+        public float[] ReadMusic()
+        {
+            var data = new float[music.clip.samples];
+            music.clip.GetData(data, 0);
+            return data;
+        }
+
         public void StartSong(double leadIn)
         {
+            music.loop = music.mute = false;
             Tick(); // подготовка звука могла занять много времени, метка начала кадра уже устарела
             Clock.Start(leadIn);
             music.timeSamples = 0;

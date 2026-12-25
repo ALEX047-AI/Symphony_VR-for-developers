@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using SymphonyVR.Core;
 using UnityEngine;
 
@@ -24,6 +26,17 @@ namespace SymphonyVR.Runtime
             }
             var mesh = new Mesh { name = part.Name, vertices = vertices, normals = normals, uv = uv, triangles = source.Triangles.ToArray() };
             mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Склеивает детали одного материала в одну сетку: меньше вызовов отрисовки, что важно для Quest.</summary>
+        public static Mesh Combine(IEnumerable<ModelPart> parts, Vector3 pivot, string label)
+        {
+            CombineInstance[] pieces = parts.Select(p => new CombineInstance { mesh = p.ToUnityMesh(pivot), transform = Matrix4x4.identity }).ToArray();
+            var mesh = new Mesh { name = label };
+            if (pieces.Sum(p => p.mesh.vertexCount) > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.CombineMeshes(pieces, true);
+            foreach (CombineInstance p in pieces) Object.Destroy(p.mesh);
             return mesh;
         }
     }

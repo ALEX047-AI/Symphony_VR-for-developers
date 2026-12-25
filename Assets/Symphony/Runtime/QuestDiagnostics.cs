@@ -17,11 +17,11 @@ namespace SymphonyVR.Runtime
     public sealed class QuestDiagnostics
     {
         private readonly SymphonyApp app;
-        private readonly DemoSong song;
+        private readonly Track song;
         private readonly DiagnosticReport report = new DiagnosticReport();
         private readonly double startedAt = Time.realtimeSinceStartupAsDouble;
 
-        public QuestDiagnostics(SymphonyApp app, DemoSong song) { this.app = app; this.song = song; }
+        public QuestDiagnostics(SymphonyApp app, Track song) { this.app = app; this.song = song; }
 
         private double Elapsed => Time.realtimeSinceStartupAsDouble - startedAt;
 
@@ -154,7 +154,7 @@ namespace SymphonyVR.Runtime
         {
             Prompt(app.Text["loading"]);
             yield return null;
-            app.Audio.Prepare(song);
+            app.Audio.Prepare(song.AudioId, song.Render);
             var session = new GameSession(song.Map);
             app.Audio.StartSong(1);
             Prompt(app.Text["diag.sync"]);

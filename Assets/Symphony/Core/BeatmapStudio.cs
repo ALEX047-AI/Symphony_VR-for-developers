@@ -34,6 +34,24 @@ namespace SymphonyVR.Core
             return note;
         }
 
+        /// <summary>Много нот одной правкой: отмена убирает их все сразу.</summary>
+        public int AddRange(IEnumerable<(string Instrument, double Time)> notes)
+        {
+            var taken = new HashSet<(string, long)>(Map.Notes.Select(n => (n.Instrument, (long)Math.Round(n.Time * 10000))));
+            List<(string Instrument, double Time)> fresh = notes.Select(n => (n.Instrument, Time: Place(n.Time))).Where(n => taken.Add((n.Instrument, (long)Math.Round(n.Time * 10000)))).ToList();
+            if (fresh.Count == 0) return 0;
+            Remember();
+            var ids = new HashSet<string>(Map.Notes.Select(n => n.Id));
+            foreach ((string instrument, double time) in fresh)
+            {
+                string id;
+                do id = "n" + nextId++; while (!ids.Add(id));
+                Map.Notes.Add(new BeatmapNote { Id = id, Instrument = instrument, Time = time });
+            }
+            Sort();
+            return fresh.Count;
+        }
+
         public void Select(Func<BeatmapNote, bool> filter)
         {
             selection.Clear();

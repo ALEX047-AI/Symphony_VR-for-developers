@@ -31,7 +31,8 @@ namespace SymphonyVR.PlayTests
         [UnityTest]
         public IEnumerator Music_FollowsClockAndSurvivesPause()
         {
-            app.Audio.Prepare(DemoSong.CreateAll().First());
+            DemoSong song = DemoSong.CreateAll().First();
+            app.Audio.Prepare(song.Map.TrackId, song.RenderBacking);
             app.Audio.StartSong(0.3);
             yield return new WaitForSecondsRealtime(1.5f);
             AssertInSync();
@@ -52,6 +53,29 @@ namespace SymphonyVR.PlayTests
             app.Audio.StartSong(0.3);
             yield return new WaitForSecondsRealtime(1.5f);
             AssertInSync();
+        }
+
+        [UnityTest]
+        public IEnumerator Audio_StartsFromTheMiddle()
+        {
+            yield return null;
+            app.Audio.Prepare("middle", () => new float[SoundSynth.SampleRate * 10]);
+            app.Audio.StartAt(5);
+            yield return new WaitForSecondsRealtime(1f);
+            Assert.IsTrue(app.Audio.Clock.Position > 5.5 && app.Audio.Clock.Position < 6.5);
+            AssertInSync();
+        }
+
+        [UnityTest]
+        public IEnumerator Venues_AreBuiltAndReplaced()
+        {
+            foreach (string venue in StageModel.Venues)
+            {
+                app.Stage.Build(new PlayerProfile { Venue = venue });
+                app.Stage.ShowBeat(1.5, 4, true);
+                yield return null;
+                Assert.IsTrue(app.Stage.GetComponentsInChildren<MeshRenderer>().Length < 90, "слишком много отдельных объектов");
+            }
         }
 
         private void AssertInSync()
