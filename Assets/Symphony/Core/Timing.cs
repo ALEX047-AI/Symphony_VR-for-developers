@@ -172,3 +172,45 @@ namespace SymphonyVR.Core
         }
     }
 }
+
+namespace SymphonyVR.Core
+{
+    /// <summary>
+    /// Аудиочасы обновляются ступенями по одному буферу (обычно около 20 мс). Класс восстанавливает плавное
+    /// время между ступенями по системным часам и медленно подстраивается под расхождение их скоростей.
+    /// </summary>
+    public sealed class SmoothedAudioTime : ITimeSource
+    {
+        private const double DriftPerSecond = 0.002; // быстрее реального расхождения кварцев
+        private const double JumpThreshold = 0.25;   // смена аудиоустройства или остановка звука
+        private double offset, lastReal, now;
+        private bool started;
+
+        public double Now => now;
+        public int Resyncs { get; private set; }
+
+        public void Update(double audioTime, double realTime)
+        {
+            Guard.Finite(audioTime, nameof(audioTime));
+            Guard.Finite(realTime, nameof(realTime));
+            double sample = audioTime - realTime;
+            if (!started || Math.Abs(sample - offset) > JumpThreshold)
+            {
+                if (started) Resyncs++;
+                started = true;
+                offset = sample;
+                now = audioTime;
+            }
+            else
+            {
+                // Ступенчатое время всегда отстаёт от истинного, поэтому истинный сдвиг — верхняя огибающая.
+                offset = Math.Max(sample, offset - DriftPerSecond * Math.Max(0, realTime - lastReal));
+                now = Math.Max(now, realTime + offset);
+            }
+            lastReal = realTime;
+        }
+
+        /// <summary>Аудиовремя для метки системных часов, например времени события ввода.</summary>
+        public double At(double realTime) => realTime + offset;
+    }
+}

@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using SymphonyVR.Core;
+
+namespace SymphonyVR.Tests
+{
+    public class SceneTests
+    {
+        [Test]
+        public void Scenarios_ProduceExpectedStrikes()
+        {
+            foreach (bool leftHanded in new[] { false, true })
+            {
+                List<StrikePad> pads = StageModel.Pads(leftHanded, -0.1);
+                foreach (XrScenario s in XrScenario.All(pads))
+                    foreach (double fps in new[] { 72.0, 90, 120 })
+                        Assert.AreEqual(s.Id + ":" + string.Join(",", s.Expected), s.Id + ":" + string.Join(",", s.Run(pads, fps)));
+            }
+        }
+
+        [Test]
+        public void Pads_DoNotOverlapInPlan()
+        {
+            List<StrikePad> pads = StageModel.Pads();
+            for (int i = 0; i < pads.Count; i++)
+                for (int k = i + 1; k < pads.Count; k++)
+                {
+                    Vec3 d = pads[i].Center - pads[k].Center;
+                    Assert.IsTrue(Math.Sqrt(d.X * d.X + d.Z * d.Z) > pads[i].Radius + pads[k].Radius, pads[i].Instrument + "/" + pads[k].Instrument);
+                }
+        }
+
+        [Test]
+        public void Meshes_HaveConsistentFacingAndNoDegenerates()
+        {
+            IEnumerable<MeshData> meshes = StageModel.Kit(StageModel.Pads()).Concat(StageModel.Venue()).Select(p => p.Mesh).Append(StageModel.Stick());
+            int triangles = 0;
+            foreach (MeshData m in meshes)
+                for (int i = 0; i < m.Triangles.Count; i += 3)
+                {
+                    Vec3 a = m.Vertices[m.Triangles[i]], b = m.Vertices[m.Triangles[i + 1]], c = m.Vertices[m.Triangles[i + 2]];
+                    Vec3 n = ModelPart.Cross(b - a, c - a);
+                    Assert.IsTrue(n.Length > 1e-10, "вырожденный треугольник");
+                    Assert.IsTrue(n.Normalized().Dot(m.Normals[m.Triangles[i]]) > 0.85, "грань вывернута");
+                    triangles++;
+                }
+            Assert.IsTrue(triangles < 60000, "слишком много треугольников для Quest: " + triangles);
+        }
+
+        [Test]
+        public void SmoothedTime_RemovesAudioSteps()
+        {
+            const double Buffer = 1024.0 / 48000;
+            var time = new SmoothedAudioTime();
+            double previous = 0, worst = 0;
+            for (int i = 0; i < 90 * 60; i++)
+            {
+                double real = 5 + i / 90.0, truth = (real - 5) * 1.0001 + 100; // часы звука чуть быстрее системных
+                time.Update(Math.Floor(truth / Buffer) * Buffer, real);
+                Assert.IsTrue(time.Now >= previous);
+                previous = time.Now;
+                if (i > 90) worst = Math.Max(worst, Math.Abs(time.Now - truth));
+            }
+            Assert.IsTrue(worst < 0.004, "наибольшая ошибка " + worst);
+            Assert.AreEqual(0, time.Resyncs);
+        }
+
+        [Test]
+        public void SmoothedTime_ResyncsAfterDeviceChange()
+        {
+            var time = new SmoothedAudioTime();
+            time.Update(100, 1);
+            time.Update(50, 1.01);
+            Make.Near(50, time.Now);
+            Assert.AreEqual(1, time.Resyncs);
+        }
+
+        [Test]
+        public void DiagnosticReport_KeepsUnrunChecksVisible()
+        {
+            var r = new DiagnosticReport();
+            r.Set("openxr", CheckStatus.Passed, "ok", 1);
+            var root = (Dictionary<string, object>)Json.Parse(r.Write());
+            var checks = (List<object>)root["checks"];
+            Assert.AreEqual(15, checks.Count);
+            Assert.AreEqual("NotRun", ((Dictionary<string, object>)checks[0])["status"]);
+            Assert.Throws<ArgumentException>(() => r.Set("unknown", CheckStatus.Passed, "", 0));
+        }
+
+        [Test]
+        public void FrameStats_UsesRealSamples()
+        {
+            var s = new FrameStats();
+            for (int i = 0; i < 99; i++) s.Add(0.01);
+            s.Add(0.05);
+            Make.Near(10, s.PercentileMs(0.95));
+            Make.Near(50, s.PercentileMs(1));
+            Make.Near(100 / 1.04, s.AverageFps, 1e-6);
+        }
+    }
+}
