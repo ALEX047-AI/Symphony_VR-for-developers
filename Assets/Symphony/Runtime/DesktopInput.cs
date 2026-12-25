@@ -39,7 +39,7 @@ namespace SymphonyVR.Runtime
             down = Button("down", "<Keyboard>/downArrow", "<Gamepad>/dpad/down");
             confirm = Button("confirm", "<Keyboard>/enter", "<Gamepad>/start");
             back = Button("back", "<Keyboard>/escape", "<Gamepad>/select");
-            string saved = PlayerPrefs.GetString(BindingsKey, "");
+            string saved = SymphonyApp.SmokeFolder == null ? PlayerPrefs.GetString(BindingsKey, "") : "";
             if (saved.Length > 0) map.LoadBindingOverridesFromJson(saved);
             map.Enable();
         }

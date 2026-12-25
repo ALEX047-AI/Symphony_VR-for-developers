@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using SymphonyVR.Core;
 using UnityEngine;
 
@@ -12,6 +13,7 @@ namespace SymphonyVR.Runtime
         private readonly SmoothedAudioTime time = new SmoothedAudioTime();
         private readonly Dictionary<string, AudioClip> drums = new Dictionary<string, AudioClip>();
         private readonly Dictionary<string, AudioClip> songs = new Dictionary<string, AudioClip>();
+        private readonly Dictionary<string, Task<float[]>> rendering = new Dictionary<string, Task<float[]>>();
         private AudioSource music;
         private AudioSource[] voices;
         private int nextVoice;
@@ -41,7 +43,15 @@ namespace SymphonyVR.Runtime
         /// <summary>Позиция композиции для метки системных часов события ввода.</summary>
         public double SongTimeAt(double realTime) => Clock.PositionAt(time.At(realTime));
 
-        public void Prepare(DemoSong song) => Prepare(song.Map.TrackId, song.RenderBacking);
+        /// <summary>Синтезирует композиции в фоне, чтобы их запуск не останавливал кадр.</summary>
+        public void RenderInBackground(IEnumerable<DemoSong> list)
+        {
+            foreach (DemoSong song in list)
+                if (!rendering.ContainsKey(song.Map.TrackId)) rendering[song.Map.TrackId] = Task.Run(song.RenderBacking);
+        }
+
+        public void Prepare(DemoSong song) => Prepare(song.Map.TrackId, () =>
+            rendering.TryGetValue(song.Map.TrackId, out Task<float[]> task) ? task.GetAwaiter().GetResult() : song.RenderBacking());
 
         public void Prepare(string id, System.Func<float[]> render)
         {
@@ -52,6 +62,7 @@ namespace SymphonyVR.Runtime
 
         public void StartSong(double leadIn)
         {
+            Tick(); // подготовка звука могла занять много времени, метка начала кадра уже устарела
             Clock.Start(leadIn);
             music.timeSamples = 0;
             music.PlayScheduled(Clock.Origin);
@@ -66,6 +77,7 @@ namespace SymphonyVR.Runtime
         public void ResumeSong()
         {
             double position = Clock.Position;
+            Tick();
             Clock.Resume(ResumeDelay);
             music.timeSamples = (int)(System.Math.Max(0, position) * music.clip.frequency);
             music.PlayScheduled(Clock.Origin + System.Math.Max(0, position));

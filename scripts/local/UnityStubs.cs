@@ -131,7 +131,7 @@ namespace UnityEngine.XR
     [Flags] public enum TrackingOriginModeFlags { Floor = 2 }
     public class XRInputSubsystem { public bool TrySetTrackingOriginMode(TrackingOriginModeFlags f) => false; }
     public static class XRSettings { public static bool isDeviceActive => false; public static string loadedDeviceName => ""; }
-    public static class XRDevice { public static float refreshRate => 0; }
+    public class XRDisplaySubsystem { public bool running => false; public bool TryGetDisplayRefreshRate(out float r) { r = 0; return false; } }
 }
 namespace UnityEngine.XR.Management { public class XRManagerSettings : ScriptableObject { } public class XRGeneralSettings : ScriptableObject { public static string k_SettingsKey; } }
 namespace UnityEngine.XR.OpenXR
@@ -163,11 +163,11 @@ namespace UnityEngine.InputSystem
     }
 }
 namespace UnityEngine.TestTools { public class UnityTestAttribute : Attribute { } }
-namespace NUnit.Framework { public class SetUpAttribute : Attribute { } public class TearDownAttribute : Attribute { } public static class Assert { public static void AreEqual(object a, object b) { } public static void IsTrue(bool v) { } } }
+namespace NUnit.Framework { public class SetUpAttribute : Attribute { } public class TearDownAttribute : Attribute { } public static class Assert { public static void AreEqual(object a, object b) { } public static void IsTrue(bool v, string message = null) { } } }
 namespace UnityEditor
 {
     using UnityEngine; using UnityEngine.Rendering;
-    public class MenuItemAttribute : Attribute { public int priority; public MenuItemAttribute(string p) { } }
+    public class MenuItem : Attribute { public int priority; public MenuItem(string p) { } }
     public static class AssetDatabase { public static void SaveAssets() { } public static bool IsValidFolder(string p) => false; public static string CreateFolder(string p, string n) => ""; public static void CreateAsset(UnityEngine.Object o, string p) { } public static T LoadAssetAtPath<T>(string p) where T : UnityEngine.Object => null; }
     public static class EditorApplication { public static void Exit(int c) { } }
     public class EditorBuildSettingsScene { public string path; public bool enabled; public EditorBuildSettingsScene(string p, bool e) { } }
@@ -176,7 +176,7 @@ namespace UnityEditor
     public enum BuildTarget { StandaloneWindows64, Android } public enum BuildTargetGroup { Standalone, Android } public enum ScriptingImplementation { IL2CPP } public enum AndroidArchitecture { ARM64 } public enum AndroidSdkVersions { } [Flags] public enum BuildOptions { None }
     public static class PlayerSettings
     {
-        public static string productName, bundleVersion; public static ColorSpace colorSpace; public static bool runInBackground;
+        public static string companyName, productName, bundleVersion; public static ColorSpace colorSpace; public static bool runInBackground;
         public static void SetApplicationIdentifier(Build.NamedBuildTarget t, string s) { } public static void SetScriptingBackend(Build.NamedBuildTarget t, ScriptingImplementation s) { }
         public static void SetUseDefaultGraphicsAPIs(BuildTarget t, bool v) { } public static void SetGraphicsAPIs(BuildTarget t, GraphicsDeviceType[] a) { }
         public static class Android { public static AndroidArchitecture targetArchitectures; public static AndroidSdkVersions minSdkVersion; }

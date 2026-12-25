@@ -34,14 +34,30 @@ namespace SymphonyVR.PlayTests
             app.Audio.Prepare(DemoSong.CreateAll().First());
             app.Audio.StartSong(0.3);
             yield return new WaitForSecondsRealtime(1.5f);
-            Assert.IsTrue(System.Math.Abs(app.Audio.MusicSamplePosition - app.Audio.Clock.Position) < 0.06);
+            AssertInSync();
             app.Audio.PauseSong();
             double position = app.Audio.Clock.Position;
             yield return new WaitForSecondsRealtime(0.5f);
             Assert.IsTrue(System.Math.Abs(position - app.Audio.Clock.Position) < 0.001);
             app.Audio.ResumeSong();
             yield return new WaitForSecondsRealtime(1f);
-            Assert.IsTrue(System.Math.Abs(app.Audio.MusicSamplePosition - app.Audio.Clock.Position) < 0.06);
+            AssertInSync();
+        }
+
+        [UnityTest]
+        public IEnumerator Music_StaysInSyncAfterSlowPreparation()
+        {
+            yield return null;
+            app.Audio.Prepare("slow", () => { System.Threading.Thread.Sleep(600); return new float[SoundSynth.SampleRate * 4]; });
+            app.Audio.StartSong(0.3);
+            yield return new WaitForSecondsRealtime(1.5f);
+            AssertInSync();
+        }
+
+        private void AssertInSync()
+        {
+            double music = app.Audio.MusicSamplePosition, clock = app.Audio.Clock.Position;
+            Assert.IsTrue(System.Math.Abs(music - clock) < 0.06, $"музыка {music:F4} с, часы {clock:F4} с, пересинхронизаций {app.Audio.Resyncs}, играет {app.Audio.MusicPlaying}");
         }
     }
 }

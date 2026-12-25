@@ -15,6 +15,7 @@ using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features;
 using UnityEngine.XR.OpenXR.Features.Interactions;
 using UnityEngine.XR.OpenXR.Features.MetaQuestSupport;
+using MenuItem = UnityEditor.MenuItem;
 
 namespace SymphonyVR.EditorTools
 {
@@ -120,6 +121,7 @@ namespace SymphonyVR.EditorTools
 
         private static void ConfigurePlayer()
         {
+            PlayerSettings.companyName = "Symphony VR"; // имя каталога данных, а не организация
             PlayerSettings.productName = "Symphony VR";
             PlayerSettings.bundleVersion = File.ReadAllText("VERSION").Trim();
             PlayerSettings.colorSpace = ColorSpace.Linear;

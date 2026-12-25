@@ -30,6 +30,15 @@ namespace SymphonyVR.Runtime
         private ProfileStore store;
         private float headLostFor;
 
+        /// <summary>Каталог дымового теста из аргумента -smoke; в обычном запуске null.</summary>
+        public static string SmokeFolder { get; } = SmokeArgument();
+        public static string DataFolder => SmokeFolder ?? Application.persistentDataPath;
+
+        public bool IsPlaying => mode == Mode.Playing;
+        public bool IsPaused => mode == Mode.Paused;
+        public Beatmap CurrentMap => song?.Map;
+        public SessionReport LastReport { get; private set; }
+
         public PlayerProfile Profile { get; private set; }
         public Localizer Text { get; private set; }
         public AudioDirector Audio { get; private set; }
@@ -44,7 +53,7 @@ namespace SymphonyVR.Runtime
 
         private void Awake()
         {
-            store = new ProfileStore(Path.Combine(Application.persistentDataPath, "profile.json"));
+            store = new ProfileStore(Path.Combine(DataFolder, "profile.json"));
             Profile = store.Load();
             if (store.LastProblem.Length > 0) Debug.LogWarning("Профиль восстановлен: " + store.LastProblem);
             LoadLanguage();
@@ -64,6 +73,7 @@ namespace SymphonyVR.Runtime
             View.transform.rotation = Quaternion.Euler(20, 0, 0);
 
             Audio = Child<AudioDirector>("Audio");
+            Audio.RenderInBackground(songs);
             Stage = Child<StageView>("Stage");
             Hands = Child<Hands>("Hands");
             Desktop = Child<DesktopInput>("Desktop input");
@@ -73,6 +83,13 @@ namespace SymphonyVR.Runtime
             Desktop.Struck += (id, time, source) => OnStruck(id, time, 0.8, source);
             Hands.Struck += OnStruck;
             ShowMain();
+        }
+
+        private static string SmokeArgument()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "-smoke");
+            return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
         }
 
         private T Child<T>(string label) where T : Component
@@ -173,6 +190,7 @@ namespace SymphonyVR.Runtime
             Screen.ShowMenu(song.Map.Title, Text["loading"], new List<MenuItem>());
             yield return null; // дать кадру показать сообщение до синтеза
             Audio.Prepare(song);
+            LastReport = null;
             session = new GameSession(song.Map, null, Profile.LatencyMs);
             session.Judged += OnJudged;
             session.Engine.NoteMissed += i => Screen.ShowJudgement(Text["grade.Miss"], new Color(0.6f, 0.62f, 0.7f));
@@ -212,12 +230,13 @@ namespace SymphonyVR.Runtime
             goBack = Pause;
         }
 
-        private void OnApplicationFocus(bool focused) { if (!focused) Pause(); }
+        private void OnApplicationFocus(bool focused) { if (!focused && SmokeFolder == null) Pause(); }
         private void OnApplicationPause(bool paused) { if (paused) Pause(); }
 
         private void ShowResults()
         {
             SessionReport r = session.Finish();
+            LastReport = r;
             Audio.StopSong();
             Stage.ShowNotes(null, 0);
             bool record = Profile.Submit(r);
@@ -247,7 +266,7 @@ namespace SymphonyVR.Runtime
         // Последняя игра сохраняется, чтобы её можно было пересчитать командой symphony-cli replay.
         private void SaveReplay()
         {
-            try { File.WriteAllText(Path.Combine(Application.persistentDataPath, "last-replay.json"), session.Recording.Write()); }
+            try { File.WriteAllText(Path.Combine(DataFolder, "last-replay.json"), session.Recording.Write()); }
             catch (IOException ex) { Debug.LogWarning("Запись игры не сохранена: " + ex.Message); }
         }
 

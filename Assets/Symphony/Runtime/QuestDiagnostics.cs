@@ -70,7 +70,7 @@ namespace SymphonyVR.Runtime
             report.Environment["device"] = SystemInfo.deviceModel;
             report.Environment["gpu"] = SystemInfo.graphicsDeviceName;
             report.Environment["xr"] = XRSettings.loadedDeviceName;
-            report.Environment["refreshRate"] = XRDevice.refreshRate.ToString("F1", CultureInfo.InvariantCulture);
+            report.Environment["refreshRate"] = DisplayRefreshRate().ToString("F1", CultureInfo.InvariantCulture);
             report.Environment["audio"] = audio.sampleRate + " Гц, буфер " + audio.dspBufferSize;
             report.Environment["utc"] = DateTime.UtcNow.ToString("s", CultureInfo.InvariantCulture);
         }
@@ -184,7 +184,7 @@ namespace SymphonyVR.Runtime
             double drift = Math.Abs(app.Audio.MusicSamplePosition - app.Audio.Clock.Position);
             Set("pause", held < 0.001 && app.Audio.MusicPlaying && drift < 0.05, string.Format(CultureInfo.InvariantCulture, "сдвиг на паузе {0:F2} мс, после продолжения {1:F1} мс", held * 1000, drift * 1000));
 
-            float target = XRDevice.refreshRate;
+            float target = DisplayRefreshRate();
             Set("performance", target > 0 && frames.AverageFps >= target * 0.95, string.Format(CultureInfo.InvariantCulture,
                 "среднее {0:F1} к/с при экране {1:F0} Гц, 95% кадров до {2:F1} мс, 99% до {3:F1} мс, кадров {4}",
                 frames.AverageFps, target, frames.PercentileMs(0.95), frames.PercentileMs(0.99), frames.Count));
@@ -194,6 +194,16 @@ namespace SymphonyVR.Runtime
             app.Stage.ShowNotes(null, 0);
             Set("finish", result.Perfect + result.Good + result.Miss == song.Map.Notes.Count && report.Errors.Count == 0,
                 "обработано нот: " + (result.Perfect + result.Good + result.Miss) + " из " + song.Map.Notes.Count + ", ошибок: " + report.Errors.Count);
+        }
+
+        /// <summary>Частота экрана шлема; ноль, если XR не запущен или среда её не сообщает.</summary>
+        private static float DisplayRefreshRate()
+        {
+            var displays = new List<XRDisplaySubsystem>();
+            SubsystemManager.GetSubsystems(displays);
+            foreach (XRDisplaySubsystem display in displays)
+                if (display.running && display.TryGetDisplayRefreshRate(out float rate)) return rate;
+            return 0;
         }
     }
 }
