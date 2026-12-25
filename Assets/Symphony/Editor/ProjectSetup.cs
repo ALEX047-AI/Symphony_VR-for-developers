@@ -123,7 +123,7 @@ namespace SymphonyVR.EditorTools
         {
             PlayerSettings.companyName = "Symphony VR"; // имя каталога данных, а не организация
             PlayerSettings.productName = "Symphony VR";
-            PlayerSettings.bundleVersion = File.ReadAllText("VERSION").Trim();
+            PlayerSettings.bundleVersion = File.ReadAllText("VERSION.txt").Trim();
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.runInBackground = false;
             var android = UnityEditor.Build.NamedBuildTarget.Android;

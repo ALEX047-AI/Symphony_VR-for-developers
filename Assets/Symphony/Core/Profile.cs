@@ -12,6 +12,13 @@ namespace SymphonyVR.Core
         public double Accuracy;
     }
 
+    public sealed class HistoryEntry
+    {
+        public string TrackId, Date;
+        public int Score;
+        public double Accuracy;
+    }
+
     public sealed class PlayerProfile
     {
         public const int CurrentVersion = 1;
@@ -21,7 +28,39 @@ namespace SymphonyVR.Core
         public double NoteSpeed = 1;
         public bool LeftHanded, ReducedEffects, Seated;
         public double HeightOffset;
+        public string Venue = "arena";
+        public HashSet<string> Favorites = new HashSet<string>();
+        public HashSet<string> Lessons = new HashSet<string>();
+        public HashSet<string> Challenges = new HashSet<string>();
+        public HashSet<string> Achievements = new HashSet<string>();
+        public int BestConcert;
+        public List<HistoryEntry> History = new List<HistoryEntry>();
         public Dictionary<string, BestResult> Best = new Dictionary<string, BestResult>();
+
+        public const int HistoryLimit = 100;
+
+        /// <summary>Дополняет историю и возвращает новые достижения.</summary>
+        public List<string> Record(SessionReport r, DateTime utc)
+        {
+            History.Add(new HistoryEntry { TrackId = r.TrackId, Score = r.Score, Accuracy = r.Accuracy, Date = utc.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) });
+            if (History.Count > HistoryLimit) History.RemoveRange(0, History.Count - HistoryLimit);
+            return UpdateAchievements(r);
+        }
+
+        /// <summary>Условия достижений проверяются по фактическим результатам и прогрессу.</summary>
+        public List<string> UpdateAchievements(SessionReport r = null)
+        {
+            var rules = new (string Id, bool Done)[]
+            {
+                ("first", r != null && r.Perfect + r.Good > 0 && r.Miss < r.Perfect + r.Good), ("rank-s", r != null && r.Rank == "S"),
+                ("combo-100", r != null && r.MaxCombo >= 100), ("no-miss", r != null && r.Miss == 0 && r.Perfect + r.Good >= 50),
+                ("school", Lesson.All().All(l => Lessons.Contains(l.Id))), ("challenger", Challenge.All().All(c => Challenges.Contains(c.Id))),
+                ("concert", BestConcert > 0)
+            };
+            var fresh = new List<string>();
+            foreach ((string id, bool done) in rules) if (done && Achievements.Add(id)) fresh.Add(id);
+            return fresh;
+        }
 
         /// <summary>Возвращает true, если установлен новый рекорд по очкам.</summary>
         public bool Submit(SessionReport r)
@@ -35,7 +74,10 @@ namespace SymphonyVR.Core
         {
             ["profileVersion"] = CurrentVersion, ["language"] = Language, ["musicVolume"] = MusicVolume, ["drumVolume"] = DrumVolume,
             ["latencyMs"] = LatencyMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
-            ["seated"] = Seated, ["heightOffset"] = HeightOffset,
+            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["venue"] = Venue, ["bestConcert"] = BestConcert,
+            ["favorites"] = List(Favorites), ["lessons"] = List(Lessons), ["challenges"] = List(Challenges), ["achievements"] = List(Achievements),
+            ["history"] = History.Select(h => (object)new Dictionary<string, object>
+                { ["trackId"] = h.TrackId, ["score"] = h.Score, ["accuracy"] = h.Accuracy, ["date"] = h.Date }).ToList(),
             ["best"] = Best.ToDictionary(p => p.Key, p => (object)new Dictionary<string, object>
                 { ["score"] = p.Value.Score, ["accuracy"] = p.Value.Accuracy, ["maxCombo"] = p.Value.MaxCombo })
         });
@@ -50,8 +92,15 @@ namespace SymphonyVR.Core
                 MusicVolume = Clamp(Json.Num(o, "musicVolume", 0.7), 0, 1), DrumVolume = Clamp(Json.Num(o, "drumVolume", 1), 0, 1),
                 LatencyMs = Clamp(Json.Num(o, "latencyMs", 0), -300, 300), NoteSpeed = Clamp(Json.Num(o, "noteSpeed", 1), 0.5, 3),
                 LeftHanded = Json.Bool(o, "leftHanded", false), ReducedEffects = Json.Bool(o, "reducedEffects", false),
-                Seated = Json.Bool(o, "seated", false), HeightOffset = Clamp(Json.Num(o, "heightOffset", 0), -0.6, 0.6)
+                Seated = Json.Bool(o, "seated", false), HeightOffset = Clamp(Json.Num(o, "heightOffset", 0), -0.6, 0.6),
+                Venue = Json.Str(o, "venue", "arena"), BestConcert = Json.Int(o, "bestConcert", 0),
+                Favorites = Set(o, "favorites"), Lessons = Set(o, "lessons"), Challenges = Set(o, "challenges"), Achievements = Set(o, "achievements")
             };
+            foreach (object item in Json.Arr(o, "history"))
+            {
+                Dictionary<string, object> h = Json.Obj(item, "История");
+                p.History.Add(new HistoryEntry { TrackId = Json.Str(h, "trackId"), Score = Json.Int(h, "score", 0), Accuracy = Json.Num(h, "accuracy", 0), Date = Json.Str(h, "date") });
+            }
             if (o.TryGetValue("best", out object best) && best != null)
                 foreach (KeyValuePair<string, object> pair in Json.Obj(best, "Рекорды"))
                 {
@@ -61,6 +110,8 @@ namespace SymphonyVR.Core
             return p;
         }
 
+        private static List<object> List(HashSet<string> set) => set.OrderBy(x => x, StringComparer.Ordinal).Cast<object>().ToList();
+        private static HashSet<string> Set(Dictionary<string, object> o, string key) => new HashSet<string>(Json.Arr(o, key).OfType<string>());
         private static double Clamp(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
     }
 

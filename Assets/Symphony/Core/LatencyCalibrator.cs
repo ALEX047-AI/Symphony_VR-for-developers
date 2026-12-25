@@ -37,12 +37,12 @@ namespace SymphonyVR.Core
             return spreadMs <= MaxSpreadMs;
         }
 
-        public static float[] ClickTrack(double interval, int beats)
+        public static float[] ClickTrack(double interval, int beats, int beatsPerBar = 4)
         {
             var data = new float[(int)(interval * beats * SoundSynth.SampleRate)];
             for (int b = 0; b < beats; b++)
             {
-                float[] click = SoundSynth.Click(b % 4 == 0);
+                float[] click = SoundSynth.Click(b % beatsPerBar == 0);
                 int start = (int)(b * interval * SoundSynth.SampleRate);
                 for (int i = 0; i < click.Length && start + i < data.Length; i++) data[start + i] += click[i];
             }
