@@ -160,5 +160,49 @@ namespace SymphonyVR.Core
             }
             return result;
         }
+
+        /// <summary>
+        /// Предполагаемый инструмент атаки по соотношению низких и высоких частот в первые 50 мс.
+        /// Это черновая разметка: в плотной музыке ошибки неизбежны, карту правит автор.
+        /// </summary>
+        public static string Classify(float[] mono, int sampleRate, double time)
+        {
+            int start = Math.Max(0, (int)(time * sampleRate)), end = Math.Min(mono.Length, start + sampleRate / 20);
+            double slow = 0, low = 0, high = 0, total = 0, k = 1 - Math.Exp(-2 * Math.PI * 180 / sampleRate), previous = start > 0 ? mono[start - 1] : 0;
+            for (int i = start; i < end; i++)
+            {
+                slow += (mono[i] - slow) * k;
+                double difference = mono[i] - previous; // первая разность выделяет верхние частоты
+                previous = mono[i];
+                low += slow * slow; high += difference * difference; total += mono[i] * mono[i];
+            }
+            if (total < 1e-9) return InstrumentIds.Snare;
+            return low / total > 0.35 ? InstrumentIds.Kick : high / total > 2 ? InstrumentIds.HiHat : InstrumentIds.Snare;
+        }
+
+        /// <summary>
+        /// Темп, при котором больше всего атак попадает на сетку восьмых, и время первой доли.
+        /// Возвращает false, если атак мало. Удвоенный или половинный темп — обычная ошибка метода.
+        /// </summary>
+        public static bool TryEstimateTempo(IReadOnlyList<double> onsets, out double bpm, out double firstBeat)
+        {
+            bpm = firstBeat = 0;
+            if (onsets.Count < 8) return false;
+            double bestScore = double.NegativeInfinity;
+            for (double candidate = 70; candidate <= 180; candidate += 0.5)
+            {
+                double beat = 60 / candidate, x = 0, y = 0, half = 0;
+                foreach (double t in onsets) { x += Math.Cos(2 * Math.PI * t / beat); y += Math.Sin(2 * Math.PI * t / beat); }
+                double phase = Math.Atan2(y, x) / (2 * Math.PI) * beat;
+                foreach (double t in onsets) half += Math.Cos(4 * Math.PI * (t - phase) / beat);
+                // Небольшое предпочтение темпам около 115 разрешает спор между темпом и его удвоением.
+                double score = (Math.Sqrt(x * x + y * y) + 0.5 * half) / onsets.Count - Math.Abs(Math.Log(candidate / 115)) * 0.15;
+                if (score <= bestScore) continue;
+                bestScore = score;
+                bpm = candidate;
+                firstBeat = phase < -0.01 ? phase + beat : Math.Max(0, phase);
+            }
+            return true;
+        }
     }
 }

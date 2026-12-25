@@ -149,10 +149,58 @@ namespace SymphonyVR.Tests
                 SessionReport r = GameSession.Simulate(track.Map, new RecordedInputProvider(track.Map.Notes.Select(n => new GameAction(n.Time, n.Instrument, "test"))));
                 Assert.AreEqual(track.Map.Notes.Count, r.Perfect);
                 Assert.IsTrue(library.Create("Моя Song 1", audio, 120).TrackId != map.TrackId);
+                library.Delete(map);
+                Assert.AreEqual(0, library.Load().Count);
+                Assert.IsFalse(File.Exists(Path.Combine(folder, map.AudioSource)));
                 map.TrackId = "../x";
                 Assert.Throws<ArgumentException>(() => library.Save(map));
             }
             finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        }
+
+        [Test]
+        public void Onset_IsAssignedToDrum()
+        {
+            foreach (string id in new[] { InstrumentIds.Kick, InstrumentIds.Snare, InstrumentIds.HiHat })
+            {
+                var data = new float[SoundSynth.SampleRate];
+                Array.Copy(SoundSynth.Drum(id), 0, data, 10000, 5000);
+                Assert.AreEqual(id, OnsetDetector.Classify(data, SoundSynth.SampleRate, 10000.0 / SoundSynth.SampleRate));
+            }
+        }
+
+        [Test]
+        public void LoopAccuracy_ShowsEachRepeat()
+        {
+            Beatmap map = Track.From(DemoSong.CreateAll()[0]).Practice(2, 3, 1, 2).Map;
+            var session = new GameSession(map);
+            foreach (BeatmapNote n in map.Notes.Where(n => n.Id.StartsWith("r1-"))) session.Submit(new GameAction(n.Time, n.Instrument, "test"));
+            session.Finish();
+            Assert.AreEqual("0 1", string.Join(" ", MapTools.LoopAccuracy(session.Engine)));
+        }
+
+        [Test]
+        public void FreeRecording_BecomesSoundAndMap()
+        {
+            var recorder = new FreeRecorder();
+            recorder.Add(0.5, "kick", 1);
+            recorder.Add(1, "snare", 1);
+            float[] sound = recorder.Render(120, false);
+            Assert.IsTrue(sound.Take(22000).All(v => v == 0) && Math.Abs(sound.Skip(22050).Take(400).Max(Math.Abs)) > 0.05f);
+            Beatmap map = recorder.FillMap(new Beatmap { TrackId = "t", Title = "t", Bpm = 120, Duration = 8 }, 4);
+            Assert.AreEqual("2.5 3", string.Join(" ", map.Notes.Select(n => n.Time.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        }
+
+        [TestCase(96, 0.2)]
+        [TestCase(128, 0)]
+        public void Tempo_IsEstimatedFromRegularPlaying(double bpm, double start)
+        {
+            var onsets = new List<double>();
+            for (int i = 0; i < 64; i++) if (i % 8 != 3) onsets.Add(start + i * 30 / bpm + (i % 3 - 1) * 0.004);
+            Assert.IsTrue(OnsetDetector.TryEstimateTempo(onsets, out double found, out double first));
+            Assert.IsTrue(Math.Abs(found - bpm) <= 1, "найдено " + found);
+            double beat = 60 / bpm, phase = (first - start) / beat * 2; // сетка восьмых: сильную долю по одинаковым ударам не отличить
+            Assert.IsTrue(Math.Abs(phase - Math.Round(phase)) < 0.15, "первая доля " + first);
         }
 
         [Test]

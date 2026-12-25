@@ -29,6 +29,7 @@ namespace SymphonyVR.Core
         public bool LeftHanded, ReducedEffects, Seated;
         public double HeightOffset;
         public string Venue = "arena";
+        public bool LowDetail;
         public HashSet<string> Favorites = new HashSet<string>();
         public HashSet<string> Lessons = new HashSet<string>();
         public HashSet<string> Challenges = new HashSet<string>();
@@ -74,7 +75,7 @@ namespace SymphonyVR.Core
         {
             ["profileVersion"] = CurrentVersion, ["language"] = Language, ["musicVolume"] = MusicVolume, ["drumVolume"] = DrumVolume,
             ["latencyMs"] = LatencyMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
-            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["venue"] = Venue, ["bestConcert"] = BestConcert,
+            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert,
             ["favorites"] = List(Favorites), ["lessons"] = List(Lessons), ["challenges"] = List(Challenges), ["achievements"] = List(Achievements),
             ["history"] = History.Select(h => (object)new Dictionary<string, object>
                 { ["trackId"] = h.TrackId, ["score"] = h.Score, ["accuracy"] = h.Accuracy, ["date"] = h.Date }).ToList(),
@@ -93,7 +94,7 @@ namespace SymphonyVR.Core
                 LatencyMs = Clamp(Json.Num(o, "latencyMs", 0), -300, 300), NoteSpeed = Clamp(Json.Num(o, "noteSpeed", 1), 0.5, 3),
                 LeftHanded = Json.Bool(o, "leftHanded", false), ReducedEffects = Json.Bool(o, "reducedEffects", false),
                 Seated = Json.Bool(o, "seated", false), HeightOffset = Clamp(Json.Num(o, "heightOffset", 0), -0.6, 0.6),
-                Venue = Json.Str(o, "venue", "arena"), BestConcert = Json.Int(o, "bestConcert", 0),
+                Venue = StageModel.Venues.Contains(Json.Str(o, "venue", "arena")) ? Json.Str(o, "venue", "arena") : "arena", LowDetail = Json.Bool(o, "lowDetail", false), BestConcert = Json.Int(o, "bestConcert", 0),
                 Favorites = Set(o, "favorites"), Lessons = Set(o, "lessons"), Challenges = Set(o, "challenges"), Achievements = Set(o, "achievements")
             };
             foreach (object item in Json.Arr(o, "history"))

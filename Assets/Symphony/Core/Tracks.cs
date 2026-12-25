@@ -88,6 +88,22 @@ namespace SymphonyVR.Core
 
     public static class MapTools
     {
+        /// <summary>Точность каждого повтора фрагмента: видно, помогает ли тренировка.</summary>
+        public static List<double> LoopAccuracy(RhythmEngine engine)
+        {
+            var loops = new SortedDictionary<int, (double Points, int Notes)>();
+            for (int i = 0; i < engine.Map.Notes.Count; i++)
+            {
+                string id = engine.Map.Notes[i].Id;
+                int dash = id.IndexOf('-');
+                if (dash < 2 || id[0] != 'r' || !int.TryParse(id.Substring(1, dash - 1), out int loop)) continue;
+                loops.TryGetValue(loop, out var sum);
+                double points = engine.GetState(i) != NoteState.Hit ? 0 : engine.Rules.Grade(engine.GetErrorMs(i) / 1000) == HitGrade.Perfect ? 1 : 0.5;
+                loops[loop] = (sum.Points + points, sum.Notes + 1);
+            }
+            return loops.Values.Select(v => v.Points / v.Notes).ToList();
+        }
+
         public static readonly string[] Difficulties = { "easy", "normal", "hard" };
 
         public static Beatmap Copy(Beatmap m) => new Beatmap
@@ -359,11 +375,24 @@ namespace SymphonyVR.Core
             return tracks;
         }
 
-        /// <summary>Файлы WAV, которые игрок положил в каталог Import.</summary>
+        /// <summary>Звуковые файлы, которые игрок положил в каталог Import.</summary>
         public List<string> Imports()
         {
             Directory.CreateDirectory(ImportFolder);
-            return Directory.GetFiles(ImportFolder, "*.wav").OrderBy(f => f, StringComparer.Ordinal).ToList();
+            return Directory.GetFiles(ImportFolder).Where(f => new[] { ".wav", ".mp3", ".ogg" }.Contains(Path.GetExtension(f).ToLowerInvariant())).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>Удаляет карту игрока и её звук, если он больше никому не нужен.</summary>
+        public void Delete(Beatmap map)
+        {
+            CheckId(map.TrackId);
+            foreach (string end in new[] { ".json", ".json.bak" }) File.Delete(Path.Combine(folder, map.TrackId + end));
+            if (ContentPath.IsSafeRelative(map.AudioSource) && Load().All(t => t.Map.AudioSource != map.AudioSource)) File.Delete(Path.Combine(folder, map.AudioSource));
+        }
+
+        private static void CheckId(string id)
+        {
+            if (!ContentPath.IsSafeRelative(id) || id.Contains("/")) throw new ArgumentException("Недопустимый идентификатор карты.");
         }
 
         public static float[] ReadAudio(string file) { using (FileStream s = File.OpenRead(file)) return WavFile.Read(s); }
@@ -380,7 +409,7 @@ namespace SymphonyVR.Core
 
         public void Save(Beatmap map)
         {
-            if (!ContentPath.IsSafeRelative(map.TrackId) || map.TrackId.Contains("/")) throw new ArgumentException("Недопустимый идентификатор карты.");
+            CheckId(map.TrackId);
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, map.TrackId + ".json"), temp = path + ".tmp";
             File.WriteAllText(temp, BeatmapSerializer.Write(map), new UTF8Encoding(false));
@@ -395,6 +424,31 @@ namespace SymphonyVR.Core
         public double Length => Actions.Count == 0 ? 0 : Actions.Max(a => a.Time);
 
         public void Add(double time, string instrument, double velocity) => Actions.Add(new GameAction(Math.Max(0, time), instrument, "free", velocity));
+
+        /// <summary>Звук записи: удары ставятся с точностью до отсчёта, при желании — вместе с метрономом.</summary>
+        public float[] Render(double bpm, bool clicks)
+        {
+            double beat = 60 / bpm;
+            int beats = (int)Math.Ceiling((Length + 1) / beat);
+            float[] data = clicks ? LatencyCalibrator.ClickTrack(beat, beats) : new float[(int)(beats * beat * SoundSynth.SampleRate)];
+            var drums = InstrumentIds.Basic.ToDictionary(id => id, SoundSynth.Drum);
+            foreach (GameAction a in Actions)
+            {
+                float[] drum = drums[a.Instrument];
+                int at = (int)(a.Time * SoundSynth.SampleRate);
+                for (int i = 0; i < drum.Length && at + i < data.Length; i++) data[at + i] += drum[i] * (float)(0.35 + 0.65 * a.Velocity);
+            }
+            return SoundSynth.Normalize(data, 0.8f);
+        }
+
+        /// <summary>Карта из записи: такт счёта, затем удары на сетке.</summary>
+        public Beatmap FillMap(Beatmap map, int divisions)
+        {
+            double bar = map.BeatsPerBar * 60 / map.Bpm;
+            map.Notes = ToNotes(map.Bpm, divisions);
+            foreach (BeatmapNote n in map.Notes) n.Time = Math.Min(map.Duration, Math.Round(n.Time + bar, 6));
+            return map;
+        }
 
         public List<BeatmapNote> ToNotes(double bpm, int divisions)
         {
