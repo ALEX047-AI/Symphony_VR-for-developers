@@ -132,9 +132,9 @@ namespace SymphonyVR.Core
                     Add("skin", MeshData.Lathe(new[,] { { r * 0.97, -0.012 }, { r * 0.95, 0 }, { 0, 0 } }, 40), Finish.Skin, 0);
                     foreach (double y in new[] { -0.004, -depth + 0.004 })
                         Add("hoop", MeshData.Lathe(new[,] { { r * 0.95, y - 0.008 }, { r * 1.02, y - 0.008 }, { r * 1.02, y + 0.012 }, { r * 0.98, y + 0.012 } }, 40), Finish.Metal, 0);
+                    ModelPart shell = parts[parts.Count - 1];
                     for (int i = 0; i < 8; i++)
                     {
-                        ModelPart shell = parts[parts.Count - 1];
                         double a = Math.PI * 2 * i / 8;
                         ModelPart lug = new ModelPart
                         {

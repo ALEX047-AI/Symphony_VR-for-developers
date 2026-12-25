@@ -20,6 +20,7 @@ namespace SymphonyVR.Cli
                 if (args.Length == 2 && args[0] == "generate") return Generate(args[1]);
                 if (args.Length >= 2 && args[0] == "validate") return Validate(args.Skip(1));
                 if ((args.Length == 2 || args.Length == 3) && args[0] == "rival") return Rival(args[1], args.Length == 3 ? ulong.Parse(args[2]) : 1);
+                if (args.Length == 1 && args[0] == "experiments") { Experiments.Run(); return 0; }
                 if (args.Length == 2 && args[0] == "scene") return ExportScene(args[1]);
                 if (args.Length == 3 && args[0] == "locales") return CompareLocales(args[1], args[2]);
                 if (args.Length == 3 && args[0] == "replay") return PlayReplay(args[1], args[2]);
@@ -29,7 +30,7 @@ namespace SymphonyVR.Cli
                 Console.Error.WriteLine("Ошибка: " + ex.Message);
                 return 1;
             }
-            Console.Error.WriteLine("symphony-cli generate <каталог> | validate <карта.json>... | rival <карта.json> [seed] | replay <карта.json> <запись.json> | locales <ru.json> <en.json> | scene <файл.json>");
+            Console.Error.WriteLine("symphony-cli generate <каталог> | validate <карта.json>... | rival <карта.json> [seed] | replay <карта.json> <запись.json> | locales <ru.json> <en.json> | scene <файл.json> | experiments");
             return 2;
         }
 

@@ -50,6 +50,18 @@ namespace SymphonyVR.Tests
         }
 
         [Test]
+        public void InstrumentParts_StayAttachedToTheirPad()
+        {
+            List<StrikePad> pads = StageModel.Pads();
+            foreach (ModelPart part in StageModel.Kit(pads).Where(p => p.Instrument.Length > 0))
+            {
+                StrikePad pad = pads.Single(p => p.Instrument == part.Instrument);
+                foreach (Vec3 v in part.Mesh.Vertices)
+                    Assert.IsTrue((part.ToWorld(v) - pad.Center).Length < pad.Radius * 1.05 + 0.1, part.Name + " оторвана от зоны удара");
+            }
+        }
+
+        [Test]
         public void SmoothedTime_RemovesAudioSteps()
         {
             const double Buffer = 1024.0 / 48000;
