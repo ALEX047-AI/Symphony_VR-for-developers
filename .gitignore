@@ -26,7 +26,6 @@ TestResults/
 *.keystore
 *.jks
 .env
-.claude/
 __pycache__/
 /QuestReports/
 # Номер коммита вписывается при сборке
