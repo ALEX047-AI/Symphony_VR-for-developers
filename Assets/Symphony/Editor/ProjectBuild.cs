@@ -23,6 +23,29 @@ namespace SymphonyVR.EditorTools
             if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
         }
 
+        /// <summary>Номер коммита попадает в отчёт испытаний. Файл не хранится в Git; без Git сборка продолжается.</summary>
+        private static void StampCommit()
+        {
+            string commit = "";
+            try
+            {
+                string Git(string arguments)
+                {
+                    using (var git = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", arguments) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true }))
+                    {
+                        string output = git.StandardOutput.ReadToEnd().Trim();
+                        git.WaitForExit();
+                        return git.ExitCode == 0 ? output : "";
+                    }
+                }
+                commit = Git("rev-parse --short=12 HEAD");
+                if (commit.Length > 0 && Git("status --porcelain -- Assets Packages ProjectSettings").Length > 0) commit += " с незакоммиченными правками";
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+            File.WriteAllText("Assets/Symphony/Resources/commit.txt", commit.Length > 0 ? commit : "неизвестен");
+            AssetDatabase.ImportAsset("Assets/Symphony/Resources/commit.txt");
+        }
+
         private static bool TryBuild(BuildTarget target, BuildTargetGroup group, string output)
         {
             if (!BuildPipeline.IsBuildTargetSupported(group, target))
@@ -31,6 +54,7 @@ namespace SymphonyVR.EditorTools
                 return false;
             }
             ProjectSetup.SetupAll();
+            StampCommit();
             var problems = ProjectSetup.Validate();
             if (problems.Count > 0) return false;
             Directory.CreateDirectory(Path.GetDirectoryName(output));

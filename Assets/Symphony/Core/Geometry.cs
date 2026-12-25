@@ -111,11 +111,11 @@ namespace SymphonyVR.Core
     /// <summary>Установка и сцена. Игрок находится в начале координат и смотрит вдоль +Z, метры.</summary>
     public static class StageModel
     {
-        public static List<StrikePad> Pads(bool leftHanded = false, double heightOffset = 0)
+        public static List<StrikePad> Pads(bool leftHanded = false, double heightOffset = 0, double distance = 0)
         {
             double m = leftHanded ? -1 : 1;
             StrikePad Pad(string id, double x, double y, double z, double tiltX, double tiltZ, double r) =>
-                new StrikePad(id, new Vec3(x * m, y + heightOffset, z), new Vec3(tiltX * m, 1, tiltZ), r);
+                new StrikePad(id, new Vec3(x * m, y + heightOffset, z + distance), new Vec3(tiltX * m, 1, tiltZ), r);
             return new List<StrikePad>
             {
                 Pad(InstrumentIds.Kick, 0.42, 0.66, 0.44, -0.12, -0.15, 0.17),

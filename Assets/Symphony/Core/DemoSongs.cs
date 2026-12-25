@@ -163,7 +163,7 @@ namespace SymphonyVR.Core
             }
         }
 
-        private static void Tone(float[] data, double start, double length, int midi, double gain, double decay, int harmonics, double attack = 0.008)
+        internal static void Tone(float[] data, double start, double length, int midi, double gain, double decay, int harmonics, double attack = 0.008)
         {
             double f = 440 * Math.Pow(2, (midi - 69) / 12.0);
             int from = (int)(start * SoundSynth.SampleRate), count = (int)(length * SoundSynth.SampleRate);

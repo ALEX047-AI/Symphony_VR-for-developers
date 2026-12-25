@@ -10,11 +10,12 @@ namespace SymphonyVR.Core
     /// <summary>Настраиваемые правила оценки. Формулы описаны в docs/RHYTHM_ENGINE.md.</summary>
     public sealed class ScoreRules
     {
+        public const double DefaultGoodMs = 120;
         public double PerfectWindow { get; }
         public double GoodWindow { get; }
         public bool ExtraHitBreaksCombo { get; }
 
-        public ScoreRules(double perfectWindowMs = 50, double goodWindowMs = 120, bool extraHitBreaksCombo = false)
+        public ScoreRules(double perfectWindowMs = 50, double goodWindowMs = DefaultGoodMs, bool extraHitBreaksCombo = false)
         {
             if (!Guard.IsFinite(perfectWindowMs) || !Guard.IsFinite(goodWindowMs) || perfectWindowMs < 0 || goodWindowMs < perfectWindowMs)
                 throw new ArgumentOutOfRangeException(nameof(goodWindowMs), "Некорректные окна оценки ударов.");

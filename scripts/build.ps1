@@ -35,13 +35,8 @@ Invoke-Unity "build-$Target" @('-buildTarget', $platform, '-executeMethod', "Sym
 $output = if ($Target -eq 'Quest') { "$root/Builds/Quest/SymphonyVR.apk" } else { "$root/Builds/Windows/SymphonyVR.exe" }
 if (-not (Test-Path $output)) { Write-Error "Unity сообщил об успехе, но файла нет: $output" }
 if ($Target -eq 'Windows') {
-    $smoke = "$root/Logs/smoke"
-    if (Test-Path $smoke) { Remove-Item $smoke -Recurse -Force }
-    Write-Output 'Дымовой тест сборки (около минуты)'
-    $game = Start-Process $output -ArgumentList '-smoke', "`"$smoke`"", '-screen-fullscreen', '0', '-screen-width', '1280', '-screen-height', '720', '-logFile', "`"$root/Logs/smoke.log`"" -PassThru
-    if (-not $game.WaitForExit(180000)) { $game.Kill(); Write-Error 'Дымовой тест не завершился за три минуты.' }
-    if (Test-Path "$smoke/smoke.txt") { Get-Content "$smoke/smoke.txt" }
-    if ($game.ExitCode -ne 0) { Write-Error "Дымовой тест не пройден, журнал: $root/Logs/smoke.log" }
+    & "$PSScriptRoot/smoke.ps1"
+    if ($LASTEXITCODE -ne 0) { Write-Error 'Проверка собранной игры не пройдена, подробности в Logs/smoke.' }
     $output = "$root/Builds/SymphonyVR-Windows.zip"
     $files = Get-ChildItem "$root/Builds/Windows" | Where-Object Name -NotMatch 'DoNotShip|BackUpThisFolder'
     Compress-Archive -Path $files.FullName -DestinationPath $output -Force

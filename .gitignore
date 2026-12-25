@@ -29,3 +29,6 @@ TestResults/
 .claude/
 __pycache__/
 /QuestReports/
+# Номер коммита вписывается при сборке
+/Assets/Symphony/Resources/commit.txt
+/Assets/Symphony/Resources/commit.txt.meta

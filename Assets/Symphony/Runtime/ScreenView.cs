@@ -22,7 +22,11 @@ namespace SymphonyVR.Runtime
         private const float RowHeight = 42, Width = 720, Height = 660;
 
         private Text heading, body, score, judgement, more, count, stats;
-        private Image panel, underline, progressBack, progress;
+        private const int Bars = 12;
+        private Image panel, underline, progressBack, progress, card;
+        private RawImage picture;
+        private Text cardText;
+        private readonly List<Image> bars = new List<Image>();
         private RectTransform content;
         private readonly List<Image> rows = new List<Image>();
         private readonly List<Text> labels = new List<Text>();
@@ -83,9 +87,62 @@ namespace SymphonyVR.Runtime
             Place(progressBack.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(420, 5));
             progress = Box(progressBack.transform, Accent);
             Place(progress.rectTransform, new Vector2(0, 0.5f), Vector2.zero, new Vector2(0, 5));
+            // Справа от меню: обложка композиции или распределение ошибок.
+            card = Box(transform, new Color(0.03f, 0.036f, 0.066f, 0.9f));
+            Place(card.rectTransform, new Vector2(1, 0), new Vector2(worldSpace ? -8 : -36, 30), new Vector2(256, 286));
+            var image = new GameObject("Picture");
+            image.transform.SetParent(card.transform, false);
+            picture = image.AddComponent<RawImage>();
+            picture.raycastTarget = false;
+            Place(picture.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -12), new Vector2(232, 232));
+            for (int i = 0; i < Bars; i++)
+            {
+                bars.Add(Box(card.transform, i < Bars / 2 ? new Color(0.4f, 0.6f, 1) : new Color(1, 0.7f, 0.35f)));
+                Place(bars[i].rectTransform, Vector2.zero, new Vector2(14 + i * 19, 78), new Vector2(16, 4));
+            }
+            cardText = Label(card.transform, 15, TextAnchor.LowerCenter, new Vector2(0, 10), new Vector2(236, 60), Muted, new Vector2(0.5f, 0));
+            card.gameObject.SetActive(false);
+            foreach (Text overlay in new[] { score, judgement, count })
+            {
+                Shadow shadow = overlay.gameObject.AddComponent<Shadow>();
+                shadow.effectColor = new Color(0, 0, 0, 0.85f);
+                shadow.effectDistance = new Vector2(2, -2);
+            }
             score.text = judgement.text = count.text = stats.text = more.text = "";
             stats.gameObject.SetActive(false);
             ShowProgress(-1);
+        }
+
+        /// <summary>Холст отдельного рабочего экрана: редактор, мастерская, лаборатория.</summary>
+        public static Font SetupPage(GameObject target, bool covered = true)
+        {
+            SetupOverlay(target.AddComponent<Canvas>(), target.AddComponent<CanvasScaler>());
+            if (covered) Place(Box(target.transform, new Color(0.03f, 0.036f, 0.06f, 0.985f)).rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2600, 720));
+            return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        }
+
+        /// <summary>Картинка справа от меню; исчезает вместе с этим экраном меню.</summary>
+        public void ShowPicture(Texture image, string caption)
+        {
+            card.gameObject.SetActive(true);
+            picture.gameObject.SetActive(true);
+            foreach (Image bar in bars) bar.gameObject.SetActive(false);
+            picture.texture = image;
+            cardText.text = caption;
+        }
+
+        /// <summary>Распределение ошибок: слева удары раньше ноты, справа позже.</summary>
+        public void ShowHistogram(int[] values, string caption)
+        {
+            card.gameObject.SetActive(true);
+            picture.gameObject.SetActive(false);
+            int top = Mathf.Max(1, Mathf.Max(values));
+            for (int i = 0; i < bars.Count; i++)
+            {
+                bars[i].gameObject.SetActive(i < values.Length);
+                if (i < values.Length) bars[i].rectTransform.sizeDelta = new Vector2(16, 4 + 184f * values[i] / top);
+            }
+            cardText.text = caption;
         }
 
         public static void SetupOverlay(Canvas canvas, CanvasScaler scaler)
@@ -100,6 +157,7 @@ namespace SymphonyVR.Runtime
         public void ShowMenu(string title, string text, List<MenuItem> menu, int select = -1)
         {
             panel.gameObject.SetActive(true);
+            card.gameObject.SetActive(false);
             bool same = heading.text == title && items.Count == menu.Count;
             heading.text = title;
             body.text = text;
@@ -125,6 +183,7 @@ namespace SymphonyVR.Runtime
         public void HideMenu()
         {
             panel.gameObject.SetActive(false);
+            card.gameObject.SetActive(false);
             items = new List<MenuItem>();
             selected = first = 0;
             heading.text = "";

@@ -43,6 +43,12 @@ namespace SymphonyVR.Core
             };
         }
 
+        /// <summary>Повтор движений, записанных в лаборатории. Между образцами положение линейно интерполируется.</summary>
+        public static XrScenario FromTake(TrajectoryTake take) => new XrScenario
+        {
+            Id = "take", Duration = take.Duration, Expected = take.Hits.ToArray(), left = t => take.At(0, t), right = t => take.At(1, t)
+        };
+
         public List<string> Run(IReadOnlyList<StrikePad> pads, double frameRate)
         {
             var hands = new[] { new StrikeDetector(pads), new StrikeDetector(pads) };
@@ -57,6 +63,31 @@ namespace SymphonyVR.Core
                     if (s.HasValue) hits.Add(s.Value.Instrument);
                 }
             return hits;
+        }
+    }
+
+    /// <summary>Записанные траектории двух палочек и удары, которые распознал детектор во время записи.</summary>
+    public sealed class TrajectoryTake
+    {
+        public const double MaxDuration = 60;
+        private readonly List<(double Time, Vec3? Left, Vec3? Right)> samples = new List<(double, Vec3?, Vec3?)>();
+        public readonly List<string> Hits = new List<string>();
+        public double Duration => samples.Count == 0 ? 0 : samples[samples.Count - 1].Time;
+        public int Count => samples.Count;
+
+        public void Add(double time, Vec3? left, Vec3? right) { if (samples.Count == 0 || time > Duration) samples.Add((time, left, right)); }
+
+        /// <summary>null означает потерю трекинга в этот момент.</summary>
+        public Vec3? At(int hand, double time)
+        {
+            int low = 0, high = samples.Count;
+            while (low < high) { int middle = (low + high) / 2; if (samples[middle].Time < time) low = middle + 1; else high = middle; }
+            Vec3? Pick(int i) => hand == 0 ? samples[i].Left : samples[i].Right;
+            if (low == samples.Count) return samples.Count == 0 ? null : Pick(low - 1);
+            Vec3? after = Pick(low), before = low == 0 ? after : Pick(low - 1);
+            if (!after.HasValue || !before.HasValue || low == 0) return after;
+            double k = (time - samples[low - 1].Time) / (samples[low].Time - samples[low - 1].Time);
+            return before.Value + (after.Value - before.Value) * k;
         }
     }
 
@@ -82,6 +113,20 @@ namespace SymphonyVR.Core
         {
             if (!CheckIds.Contains(id)) throw new ArgumentException("Неизвестная проверка " + id);
             checks[id] = (status, details ?? "", time);
+        }
+
+        /// <summary>Тот же отчёт обычным текстом. Статусы совпадают с программой испытаний.</summary>
+        public string WriteText()
+        {
+            string Word(CheckStatus s) => s == CheckStatus.Passed ? "PASS" : s == CheckStatus.Failed ? "FAIL" : s == CheckStatus.Skipped ? "BLOCKED" : "NOT RUN";
+            var lines = new List<string> { "Symphony VR, отчёт проверки на шлеме", "" };
+            lines.AddRange(Environment.Select(p => p.Key + ": " + p.Value));
+            lines.Add("");
+            lines.AddRange(CheckIds.Select(id => Word(StatusOf(id)).PadRight(8) + id + (checks.TryGetValue(id, out var c) && c.Details.Length > 0 ? " — " + c.Details : "")));
+            lines.Add("");
+            lines.Add("Ударов записано: " + Strikes.Count + ", ошибок: " + Errors.Count);
+            lines.AddRange(Errors);
+            return string.Join("\n", lines) + "\n";
         }
 
         public string Write() => Json.Write(new Dictionary<string, object>

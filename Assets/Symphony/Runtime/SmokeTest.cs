@@ -13,7 +13,8 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог. Проходит меню, паузу и композицию
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create. Части независимы: композиция целиком,
+    /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Это робот, а не игрок: его точность не говорит об удобстве игры.
     /// </summary>
@@ -51,9 +52,12 @@ namespace SymphonyVR.Runtime
         {
             app = FindFirstObjectByType<SymphonyApp>();
             yield return new WaitForSecondsRealtime(1);
+            string[] args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "-part");
+            part = at >= 0 && at + 1 < args.Length ? args[at + 1] : "song";
+            if (part == "modes") { yield return Modes(); Finish(); yield break; }
+            if (part == "create") { yield return Create(); Finish(); yield break; }
             yield return Shot("01-menu");
-            yield return Tour();
-            app.ShowMain();
             yield return Choose("menu.play");
             yield return Shot("02-songs");
             yield return Tap(Key.Enter);
@@ -67,8 +71,81 @@ namespace SymphonyVR.Runtime
             Finish();
         }
 
-        /// <summary>Обход режимов: урок, свободная игра с записью, редактор от файла до сохранённой карты, площадки.</summary>
-        private IEnumerator Tour()
+        private string part;
+
+        /// <summary>Дуэт и подстраивающийся соперник до паузы, лаборатория с записью и повтором, все экраны меню.</summary>
+        private IEnumerator Modes()
+        {
+            foreach (string opponent in new[] { "duo", "level.adaptive" })
+            {
+                app.ShowMain();
+                yield return Choose("menu.rival");
+                if (opponent == "duo") yield return Shot("16-rivals");
+                yield return Choose(opponent);
+                yield return Tap(Key.Enter);
+                yield return Tap(Key.Enter);
+                yield return WaitFor(() => app.IsPlaying, 20);
+                yield return new WaitForSecondsRealtime(6);
+                Check(app.IsPlaying, "Игра с соперником остановилась: " + opponent);
+                yield return Shot("17-" + opponent.Replace("level.", ""));
+                yield return Tap(Key.Escape);
+                yield return Choose("pause.exit");
+            }
+
+            app.ShowMain();
+            yield return Choose("menu.tools");
+            yield return Choose("menu.lab");
+            Check(app.Lab.IsOpen, "Лаборатория не открылась.");
+            StrikePad pad = app.Stage.Pads.First(p => p.Instrument == InstrumentIds.Snare);
+            app.Lab.ToggleRecording();
+            for (int i = 0; i < 120; i++) // три взмаха по малому барабану
+            {
+                double t = i / 60.0;
+                app.Lab.Place(1, StickTrajectory.Swing(pad, t % 0.6, 0.3, 0.25, 3).ToUnity());
+                yield return new WaitForSecondsRealtime(1 / 60f);
+            }
+            app.Lab.ToggleRecording();
+            Check(app.Lab.Take.Hits.Count >= 2, "Лаборатория не распознала удары: " + app.Lab.Take.Hits.Count);
+            app.Lab.Replay();
+            yield return WaitFor(() => app.Hands.ScenarioRunning, 2);
+            yield return WaitFor(() => !app.Hands.ScenarioRunning, 5);
+            yield return null;
+            Check(app.Hands.ScenarioHits.SequenceEqual(app.Lab.Take.Hits), "Повтор движений дал другие удары.");
+            yield return Shot("18-lab");
+            app.Lab.Exit();
+
+            foreach (string key in new[] { "menu.challenges", "menu.concert", "menu.progress", "menu.settings", "menu.tools", "menu.about" })
+            {
+                app.ShowMain();
+                yield return Choose(key);
+                yield return Shot("15-" + key.Substring(5));
+            }
+            foreach (string key in new[] { "settings.sound", "settings.picture", "settings.kit" })
+            {
+                app.ShowMain();
+                yield return Choose("menu.settings");
+                yield return Choose(key);
+                yield return Shot("19-" + key.Substring(9));
+            }
+            foreach (string view in PlayerProfile.CameraViews)
+            {
+                app.Profile.CameraView = view;
+                app.ResetView();
+                app.ShowMain();
+                yield return Choose("menu.free");
+                yield return new WaitForSecondsRealtime(1);
+                yield return Shot("20-camera-" + view);
+            }
+            app.ShowMain();
+            yield return Choose("menu.concert");
+            yield return Choose("concert.edit");
+            yield return Shot("21-concert-plan");
+            yield return Tap(Key.Enter);
+            yield return Shot("22-concert-item");
+        }
+
+        /// <summary>Урок, свободная игра с записью, площадки, редактор от файла до сохранённой карты, мастерская ритмов.</summary>
+        private IEnumerator Create()
         {
             yield return Choose("menu.training");
             yield return Shot("07-lessons");
@@ -79,6 +156,10 @@ namespace SymphonyVR.Runtime
             yield return WaitFor(() => app.LastReport != null, 10);
             Check(app.Profile.Lessons.Contains("snare"), "Урок не зачтён.");
             yield return Shot("08-lesson-result");
+            app.ShowMain();
+            yield return Choose("menu.training");
+            yield return Choose("plan");
+            yield return Shot("23-plan");
 
             foreach (string venue in new[] { "hall", "studio" })
             {
@@ -106,6 +187,7 @@ namespace SymphonyVR.Runtime
             var recorder = new FreeRecorder();
             foreach (BeatmapNote n in song.Map.Notes.Where(n => n.Time < 24)) recorder.Add(n.Time, n.Instrument, n.Velocity);
             using (FileStream wav = File.Create(Path.Combine(app.Library.ImportFolder, "Smoke groove.wav"))) SoundSynth.WriteWav(wav, recorder.Render(song.Map.Bpm, false));
+            yield return Choose("menu.create");
             yield return Choose("menu.studio");
             yield return Shot("12-studio-list");
             yield return Tap(Key.Enter);
@@ -130,12 +212,24 @@ namespace SymphonyVR.Runtime
             yield return WaitFor(() => app.Studio.Open, 5);
             yield return Tap(Key.Escape);
             Check(app.Library.Load().Any(t => t.Map.TrackId == id && t.Map.Notes.Count > 20), "Сохранённой карты нет в библиотеке.");
-            foreach (string key in new[] { "menu.challenges", "menu.concert", "menu.progress", "menu.settings", "menu.sandbox", "menu.about" })
-            {
-                app.ShowMain();
-                yield return Choose(key);
-                yield return Shot("15-" + key.Substring(5));
-            }
+
+            app.ShowMain();
+            yield return Choose("menu.create");
+            yield return Choose("menu.pattern");
+            yield return Choose("pattern.new");
+            Check(app.Pattern.Open, "Мастерская не открылась.");
+            yield return Tap(Key.Space);
+            yield return new WaitForSecondsRealtime(3);
+            Check(app.Pattern.IsPlaying && app.Audio.DrumEvents > 5, "Рисунок не звучит.");
+            yield return Shot("24-pattern");
+            yield return Tap(Key.Space);
+            app.Pattern.Export();
+            app.Pattern.Save();
+            app.Pattern.Save(); // повторное сохранение обновляет ту же карту
+            string pattern = app.Pattern.SavedId;
+            Check(app.Library.Load().Count(t => t.Map.AudioSource.StartsWith(pattern) && t.Map.Notes.Count > 20) == 1, "Рисунок не стал картой.");
+            Check(Directory.GetFiles(Path.Combine(SymphonyApp.DataFolder, "Patterns"), "*.wav").Length == 1, "WAV не сохранён.");
+            app.Pattern.Exit();
         }
 
         private void Check(bool ok, string problem) { if (!ok) errors.Add(problem); }
@@ -221,12 +315,12 @@ namespace SymphonyVR.Runtime
             SessionReport r = app.LastReport;
             int count = app.CurrentMap == null ? 0 : app.CurrentMap.Notes.Count;
             // Порог намеренно ниже ста процентов: рывок кадра на загруженной машине не является дефектом игры.
-            bool ok = errors.Count == 0 && r != null && r.Miss <= count * 0.02 && sync < 0.08;
+            bool ok = errors.Count == 0 && (part != "song" || (r != null && r.Miss <= count * 0.02 && sync < 0.08));
             frames.Sort();
             double At(double p) => frames.Count == 0 ? 0 : frames[(int)((frames.Count - 1) * p)] * 1000;
             var lines = new List<string>
             {
-                "ok: " + ok, "version: " + Application.version, "unity: " + Application.unityVersion,
+                "ok: " + ok, "part: " + part, "version: " + Application.version, "unity: " + Application.unityVersion,
                 "gpu: " + SystemInfo.graphicsDeviceName + ", " + SystemInfo.graphicsDeviceType, "screen: " + UnityEngine.Screen.width + "x" + UnityEngine.Screen.height,
                 "notes: " + count,
                 r == null ? "result: none" : string.Format(CultureInfo.InvariantCulture, "result: perfect {0}, good {1}, miss {2}, extra {3}, score {4}, mean error {5:F1} ms", r.Perfect, r.Good, r.Miss, r.ExtraHits, r.Score, r.MeanErrorMs),

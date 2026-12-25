@@ -34,7 +34,7 @@ namespace SymphonyVR.Runtime
             recordFrom = playTakeUntil = double.NaN;
             double beat = 60 / freeBpm;
             Audio.Prepare("metronome-" + freeBpm, () => LatencyCalibrator.ClickTrack(beat, 4));
-            Audio.StartLoop(0.2, metronome);
+            Audio.StartLoop(0.2, metronome, Audio.ClickVolume);
         }
 
         private void HideFreeMenu()
@@ -118,15 +118,15 @@ namespace SymphonyVR.Runtime
         {
             ClearStage();
             ReloadLibrary();
-            goBack = ShowMain;
+            goBack = ShowCreate;
             List<string> files;
             try { files = Library.Imports(); }
-            catch (IOException ex) { ShowInfo("error", ex.Message, ShowMain); return; }
+            catch (IOException ex) { ShowInfo("error", ex.Message, ShowCreate); return; }
             List<MenuItem> items = files.Select(f => new MenuItem(() => Text.Format("studio.import", Path.GetFileName(f)), () => StartCoroutine(Import(f)))).ToList();
             items.AddRange(library.Where(t => t.Demo == null).Select(t => new MenuItem(() => Text.Format("studio.edit", t.Map.Title), () => StartCoroutine(OpenStudio(t)))));
             items.Add(Item("studio.folder", () => Application.OpenURL("file:///" + Library.ImportFolder.Replace('\\', '/'))));
             items.Add(Item("studio.refresh", ShowStudio));
-            items.Add(Item("menu.back", ShowMain));
+            items.Add(Item("menu.back", ShowCreate));
             Screen.ShowMenu(Text["menu.studio"], Text.Format("studio.start", Library.ImportFolder), items);
         }
 
@@ -204,7 +204,7 @@ namespace SymphonyVR.Runtime
         {
             if (edited.Map.Notes.Count == 0) return;
             Studio.gameObject.SetActive(false);
-            Play(new Performance { Track = new Track(MapTools.Copy(edited.Map), edited.AudioId, edited.Render), Exit = ReturnToStudio });
+            Play(new Performance { Track = new Track(MapTools.Copy(edited.Map), edited.AudioId, edited.Render), Exit = ReturnToStudio, Venue = Profile.Venue });
         }
 
         private void ShowStudioProperties() => ShowStudioProperties(0);

@@ -27,6 +27,11 @@ namespace SymphonyVR.Runtime
 
         /// <summary>Инструмент, системное время удара, сила, источник.</summary>
         public event Action<string, double, double, string> Struck;
+        /// <summary>Положения кончиков палочек от лаборатории XR; null — руки ведут контроллеры.</summary>
+        public Func<int, Vec3?> Manual { get; set; }
+        public Strike LastStrike { get; private set; }
+        public int RejectedTouches => hands[0].Detector.RejectedTouches + hands[1].Detector.RejectedTouches;
+        public Vector3? TipOf(int hand) => hands[hand].Tracked ? hands[hand].Stick.TransformPoint(0, (float)StageModel.StickLength, 0) : (Vector3?)null;
         public List<string> ScenarioHits { get; } = new List<string>();
         public bool ScenarioRunning => scenario != null;
         public bool HeadsetActive => XRSettings.isDeviceActive;
@@ -86,6 +91,7 @@ namespace SymphonyVR.Runtime
             UpdateHead();
             double now = Time.realtimeSinceStartupAsDouble;
             if (scenario != null) TickScenario(now);
+            else if (Manual != null) for (int i = 0; i < hands.Length; i++) Drive(i, now, Manual(i), "lab");
             else foreach (Hand hand in hands) TickController(hand, now);
             ReadButtons();
         }
@@ -106,6 +112,7 @@ namespace SymphonyVR.Runtime
             Strike? strike = hand.Detector.Sample(now, hand.Stick.TransformPoint(0, (float)StageModel.StickLength, 0).ToCore());
             if (!strike.HasValue) return;
             LastHapticSent = device.SendHapticImpulse(0, Mathf.Lerp(0.25f, 0.9f, (float)strike.Value.Velocity), 0.04f);
+            LastStrike = strike.Value;
             Struck?.Invoke(strike.Value.Instrument, strike.Value.Time, strike.Value.Velocity, "openxr");
         }
 
@@ -114,20 +121,27 @@ namespace SymphonyVR.Runtime
             double t = now - scenarioStart;
             for (int i = 0; i < hands.Length; i++)
             {
-                Hand hand = hands[i];
-                Vec3? tip = i == 0 ? scenario.Left(t) : scenario.Right(t);
-                hand.Tracked = tip.HasValue;
-                hand.Stick.gameObject.SetActive(hand.Tracked);
-                if (!tip.HasValue) { hand.Detector.ResetTracking(); continue; }
-                Vector3 end = tip.Value.ToUnity(), handle = end + new Vector3(i == 0 ? -0.12f : 0.12f, 0.12f, -0.34f).normalized * (float)StageModel.StickLength;
-                hand.Stick.position = handle;
-                hand.Stick.rotation = Quaternion.FromToRotation(Vector3.up, end - handle);
-                Strike? strike = hand.Detector.Sample(now, tip.Value);
-                if (!strike.HasValue) continue;
-                ScenarioHits.Add(strike.Value.Instrument);
-                Struck?.Invoke(strike.Value.Instrument, strike.Value.Time, strike.Value.Velocity, "simulator");
+                string hit = Drive(i, now, i == 0 ? scenario.Left(t) : scenario.Right(t), "simulator");
+                if (hit != null) ScenarioHits.Add(hit);
             }
             if (t > scenario.Duration) scenario = null;
+        }
+
+        /// <summary>Ставит палочку кончиком в заданную точку и передаёт её тому же детектору, что и контроллер.</summary>
+        private string Drive(int index, double now, Vec3? tip, string source)
+        {
+            Hand hand = hands[index];
+            hand.Tracked = tip.HasValue;
+            hand.Stick.gameObject.SetActive(hand.Tracked);
+            if (!tip.HasValue) { hand.Detector.ResetTracking(); return null; }
+            Vector3 end = tip.Value.ToUnity(), handle = end + new Vector3(index == 0 ? -0.12f : 0.12f, 0.12f, -0.34f).normalized * (float)StageModel.StickLength;
+            hand.Stick.position = handle;
+            hand.Stick.rotation = Quaternion.FromToRotation(Vector3.up, end - handle);
+            Strike? strike = hand.Detector.Sample(now, tip.Value);
+            if (!strike.HasValue) return null;
+            LastStrike = strike.Value;
+            Struck?.Invoke(strike.Value.Instrument, strike.Value.Time, strike.Value.Velocity, source);
+            return strike.Value.Instrument;
         }
 
         private void ReadButtons()

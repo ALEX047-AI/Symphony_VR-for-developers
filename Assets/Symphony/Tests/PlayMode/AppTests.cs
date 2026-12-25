@@ -67,6 +67,28 @@ namespace SymphonyVR.PlayTests
         }
 
         [UnityTest]
+        public IEnumerator Lab_ReplaysRecordedStrikes()
+        {
+            yield return null;
+            app.Lab.Open(app.Stage.Pads);
+            StrikePad pad = app.Stage.Pads.First(p => p.Instrument == InstrumentIds.Tom);
+            app.Lab.ToggleRecording();
+            double start = Time.realtimeSinceStartupAsDouble, t;
+            while ((t = Time.realtimeSinceStartupAsDouble - start) < 1.2)
+            {
+                app.Lab.Place(1, StickTrajectory.Swing(pad, t % 0.6, 0.3, 0.25, 3).ToUnity());
+                app.Lab.Tick();
+                yield return null;
+            }
+            app.Lab.ToggleRecording();
+            Assert.IsTrue(app.Lab.Take.Hits.Count > 0 && app.Lab.Take.Hits.All(h => h == InstrumentIds.Tom));
+            app.Lab.Replay();
+            while (app.Hands.ScenarioRunning) yield return null;
+            Assert.AreEqual(string.Join(",", app.Lab.Take.Hits), string.Join(",", app.Hands.ScenarioHits));
+            app.Lab.Exit();
+        }
+
+        [UnityTest]
         public IEnumerator Venues_AreBuiltAndReplaced()
         {
             foreach (string venue in StageModel.Venues)

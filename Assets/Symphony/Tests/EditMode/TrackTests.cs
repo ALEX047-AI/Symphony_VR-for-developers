@@ -204,6 +204,22 @@ namespace SymphonyVR.Tests
         }
 
         [Test]
+        public void Tempo_IsFoundInSynthesizedDrums()
+        {
+            foreach (DemoSong song in DemoSong.CreateAll())
+            {
+                var recorder = new FreeRecorder();
+                foreach (BeatmapNote n in song.Map.Notes.Where(n => n.Time < 24)) recorder.Add(n.Time, n.Instrument, n.Velocity);
+                List<double> onsets = OnsetDetector.Detect(recorder.Render(song.Map.Bpm, false), SoundSynth.SampleRate);
+                Assert.IsTrue(OnsetDetector.TryEstimateTempo(onsets, out double bpm, out double first));
+                double ratio = bpm / song.Map.Bpm; // удвоенный темп — известное ограничение метода
+                Assert.IsTrue(Math.Abs(ratio - 1) < 0.005 || Math.Abs(ratio - 2) < 0.01, song.Map.TrackId + ": " + bpm);
+                int events = recorder.Actions.Select(a => a.Time).Distinct().Count();
+                Assert.IsTrue(onsets.Count >= events * 0.95 && onsets.Count <= events * 1.1, song.Map.TrackId + ": " + onsets.Count + " из " + events);
+            }
+        }
+
+        [Test]
         public void FreeRecording_SnapsToGridWithoutDuplicates()
         {
             var recorder = new FreeRecorder();

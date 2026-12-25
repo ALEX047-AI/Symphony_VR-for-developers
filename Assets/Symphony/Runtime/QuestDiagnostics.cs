@@ -54,7 +54,7 @@ namespace SymphonyVR.Runtime
             Application.logMessageReceived -= OnLog;
             string path = Path.Combine(Application.persistentDataPath, "diagnostics-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".json");
             string location = path;
-            try { File.WriteAllText(path, report.Write()); }
+            try { File.WriteAllText(path, report.Write()); File.WriteAllText(Path.ChangeExtension(path, ".txt"), report.WriteText()); }
             catch (IOException ex) { location = ex.Message; }
             int passed = DiagnosticReport.CheckIds.Count(id => report.StatusOf(id) == CheckStatus.Passed);
             done(app.Text.Format("diag.done", passed, DiagnosticReport.CheckIds.Count, location));
@@ -65,6 +65,8 @@ namespace SymphonyVR.Runtime
             AudioConfiguration audio = AudioSettings.GetConfiguration();
             report.Environment["app"] = Application.version;
             report.Environment["build"] = Application.buildGUID;
+            TextAsset commit = Resources.Load<TextAsset>("commit");
+            report.Environment["commit"] = commit == null ? "неизвестен" : commit.text.Trim();
             report.Environment["unity"] = Application.unityVersion;
             report.Environment["os"] = SystemInfo.operatingSystem;
             report.Environment["device"] = SystemInfo.deviceModel;

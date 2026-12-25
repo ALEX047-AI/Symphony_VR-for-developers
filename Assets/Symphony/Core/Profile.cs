@@ -16,7 +16,9 @@ namespace SymphonyVR.Core
     {
         public string TrackId, Date;
         public int Score;
-        public double Accuracy;
+        public double Accuracy, MeanErrorMs, StdDevMs;
+        /// <summary>Инструмент с наибольшей долей пропусков; пусто, если пропусков почти не было.</summary>
+        public string Weak = "";
     }
 
     public sealed class PlayerProfile
@@ -24,10 +26,17 @@ namespace SymphonyVR.Core
         public const int CurrentVersion = 1;
         public string Language = "ru";
         public double MusicVolume = 0.7, DrumVolume = 1;
+        public double MasterVolume = 1, ClickVolume = 0.7;
         public double LatencyMs;
+        /// <summary>Поправка изображения: на сколько мс ноты показываются раньше или позже звука. На оценку не влияет.</summary>
+        public double VisualOffsetMs;
         public double NoteSpeed = 1;
         public bool LeftHanded, ReducedEffects, Seated;
-        public double HeightOffset;
+        public double HeightOffset, KitDistance;
+        /// <summary>Ракурс на компьютере: player, top или stage.</summary>
+        public string CameraView = "player";
+        public bool LowQuality;
+        public static readonly string[] CameraViews = { "player", "top", "stage" };
         public string Venue = "arena";
         public bool LowDetail;
         public HashSet<string> Favorites = new HashSet<string>();
@@ -35,6 +44,7 @@ namespace SymphonyVR.Core
         public HashSet<string> Challenges = new HashSet<string>();
         public HashSet<string> Achievements = new HashSet<string>();
         public int BestConcert;
+        public ConcertPlan Concert = ConcertPlan.Default();
         public List<HistoryEntry> History = new List<HistoryEntry>();
         public Dictionary<string, BestResult> Best = new Dictionary<string, BestResult>();
 
@@ -43,7 +53,8 @@ namespace SymphonyVR.Core
         /// <summary>Дополняет историю и возвращает новые достижения.</summary>
         public List<string> Record(SessionReport r, DateTime utc)
         {
-            History.Add(new HistoryEntry { TrackId = r.TrackId, Score = r.Score, Accuracy = r.Accuracy, Date = utc.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) });
+            InstrumentStats weak = r.Instruments.Where(i => i.Notes >= 4 && i.MissRate >= 0.15).OrderByDescending(i => i.MissRate).FirstOrDefault();
+            History.Add(new HistoryEntry { TrackId = r.TrackId, Score = r.Score, Accuracy = r.Accuracy, MeanErrorMs = r.MeanErrorMs, StdDevMs = r.StdDevMs, Weak = weak?.Instrument ?? "", Date = utc.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) });
             if (History.Count > HistoryLimit) History.RemoveRange(0, History.Count - HistoryLimit);
             return UpdateAchievements(r);
         }
@@ -74,11 +85,11 @@ namespace SymphonyVR.Core
         public string Write() => Json.Write(new Dictionary<string, object>
         {
             ["profileVersion"] = CurrentVersion, ["language"] = Language, ["musicVolume"] = MusicVolume, ["drumVolume"] = DrumVolume,
-            ["latencyMs"] = LatencyMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
-            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert,
+            ["latencyMs"] = LatencyMs, ["masterVolume"] = MasterVolume, ["clickVolume"] = ClickVolume, ["visualOffsetMs"] = VisualOffsetMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
+            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(),
             ["favorites"] = List(Favorites), ["lessons"] = List(Lessons), ["challenges"] = List(Challenges), ["achievements"] = List(Achievements),
             ["history"] = History.Select(h => (object)new Dictionary<string, object>
-                { ["trackId"] = h.TrackId, ["score"] = h.Score, ["accuracy"] = h.Accuracy, ["date"] = h.Date }).ToList(),
+                { ["trackId"] = h.TrackId, ["score"] = h.Score, ["accuracy"] = h.Accuracy, ["meanErrorMs"] = h.MeanErrorMs, ["stdDevMs"] = h.StdDevMs, ["weak"] = h.Weak, ["date"] = h.Date }).ToList(),
             ["best"] = Best.ToDictionary(p => p.Key, p => (object)new Dictionary<string, object>
                 { ["score"] = p.Value.Score, ["accuracy"] = p.Value.Accuracy, ["maxCombo"] = p.Value.MaxCombo })
         });
@@ -91,16 +102,21 @@ namespace SymphonyVR.Core
             {
                 Language = Json.Str(o, "language", "ru"),
                 MusicVolume = Clamp(Json.Num(o, "musicVolume", 0.7), 0, 1), DrumVolume = Clamp(Json.Num(o, "drumVolume", 1), 0, 1),
+                MasterVolume = Clamp(Json.Num(o, "masterVolume", 1), 0, 1), ClickVolume = Clamp(Json.Num(o, "clickVolume", 0.7), 0, 1),
+                VisualOffsetMs = Clamp(Json.Num(o, "visualOffsetMs", 0), -200, 200), KitDistance = Clamp(Json.Num(o, "kitDistance", 0), -0.15, 0.25),
+                CameraView = CameraViews.Contains(Json.Str(o, "cameraView")) ? Json.Str(o, "cameraView") : "player", LowQuality = Json.Bool(o, "lowQuality", false),
                 LatencyMs = Clamp(Json.Num(o, "latencyMs", 0), -300, 300), NoteSpeed = Clamp(Json.Num(o, "noteSpeed", 1), 0.5, 3),
                 LeftHanded = Json.Bool(o, "leftHanded", false), ReducedEffects = Json.Bool(o, "reducedEffects", false),
                 Seated = Json.Bool(o, "seated", false), HeightOffset = Clamp(Json.Num(o, "heightOffset", 0), -0.6, 0.6),
                 Venue = StageModel.Venues.Contains(Json.Str(o, "venue", "arena")) ? Json.Str(o, "venue", "arena") : "arena", LowDetail = Json.Bool(o, "lowDetail", false), BestConcert = Json.Int(o, "bestConcert", 0),
                 Favorites = Set(o, "favorites"), Lessons = Set(o, "lessons"), Challenges = Set(o, "challenges"), Achievements = Set(o, "achievements")
             };
+            ConcertPlan concert = ConcertPlan.Parse(Json.Arr(o, "concert"));
+            if (concert.Items.Count > 0) p.Concert = concert;
             foreach (object item in Json.Arr(o, "history"))
             {
                 Dictionary<string, object> h = Json.Obj(item, "История");
-                p.History.Add(new HistoryEntry { TrackId = Json.Str(h, "trackId"), Score = Json.Int(h, "score", 0), Accuracy = Json.Num(h, "accuracy", 0), Date = Json.Str(h, "date") });
+                p.History.Add(new HistoryEntry { TrackId = Json.Str(h, "trackId"), Score = Json.Int(h, "score", 0), Accuracy = Json.Num(h, "accuracy", 0), MeanErrorMs = Json.Num(h, "meanErrorMs", 0), StdDevMs = Json.Num(h, "stdDevMs", 0), Weak = Json.Str(h, "weak"), Date = Json.Str(h, "date") });
             }
             if (o.TryGetValue("best", out object best) && best != null)
                 foreach (KeyValuePair<string, object> pair in Json.Obj(best, "Рекорды"))

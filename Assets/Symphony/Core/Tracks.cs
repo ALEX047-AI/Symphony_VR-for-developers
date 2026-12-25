@@ -407,6 +407,13 @@ namespace SymphonyVR.Core
             return new Beatmap { TrackId = id, Title = title, AudioSource = id + ".wav", Bpm = bpm, Duration = (double)audio.Length / SoundSynth.SampleRate, Tags = { "user" } };
         }
 
+        /// <summary>Заменяет звук существующей карты.</summary>
+        public void WriteAudio(string source, float[] audio)
+        {
+            if (!ContentPath.IsSafeRelative(source)) throw new ArgumentException("Недопустимый путь к звуку.");
+            using (FileStream wav = File.Create(Path.Combine(folder, source))) SoundSynth.WriteWav(wav, audio);
+        }
+
         public void Save(Beatmap map)
         {
             CheckId(map.TrackId);

@@ -40,20 +40,41 @@ namespace SymphonyVR.Runtime
         public void ShowMain()
         {
             ClearStage();
+            RestoreVenue();
             goBack = null;
             var items = new List<MenuItem>
             {
-                Item("menu.play", () => { chosenRival = null; ShowSongs(); }), Item("menu.training", ShowLessons), Item("menu.challenges", ShowChallenges),
+                Item("menu.play", () => { chosenRival = null; duoChosen = false; ShowSongs(); }), Item("menu.training", ShowLessons), Item("menu.challenges", ShowChallenges),
                 Item("menu.concert", ShowConcert), Item("menu.rival", ShowRivals), Item("menu.free", StartFreePlay)
             };
-            if (!Application.isMobilePlatform && !Hands.HeadsetActive) items.Add(Item("menu.studio", ShowStudio));
+            if (!Application.isMobilePlatform && !Hands.HeadsetActive) items.Add(Item("menu.create", ShowCreate));
             items.Add(Item("menu.progress", ShowProgressScreen));
             items.Add(Item("menu.settings", ShowSettings));
-            items.Add(Item("menu.sandbox", () => ShowSandbox("")));
-            items.Add(Item("menu.diagnostics", StartDiagnostics));
-            items.Add(Item("menu.about", () => ShowInfo("menu.about", Text.Format("about", Application.version), ShowMain)));
+            items.Add(Item("menu.tools", ShowTools));
+            items.Add(Item("menu.about", () => { ShowInfo("menu.about", Text.Format("about", Application.version), ShowMain); Screen.ShowPicture(Logo, ""); }));
             if (!Application.isMobilePlatform) items.Add(Item("menu.quit", Application.Quit));
             Screen.ShowMenu(Text["title"], Text["menu.hint"], items);
+            Screen.ShowPicture(Logo, "");
+        }
+
+        private Texture2D logo;
+        private readonly Dictionary<string, Texture2D> covers = new Dictionary<string, Texture2D>();
+        private Texture2D Logo => logo != null ? logo : logo = Picture(CoverArt.Logo(256), 256);
+
+        private static Texture2D Picture(byte[] pixels, int size)
+        {
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            texture.LoadRawTextureData(pixels);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        /// <summary>Обложка рисуется по нотам карты и хранится до изменения их числа.</summary>
+        private Texture2D Cover(Beatmap map)
+        {
+            string key = map.TrackId + "/" + map.Notes.Count;
+            if (!covers.TryGetValue(key, out Texture2D texture)) covers[key] = texture = Picture(CoverArt.Cover(map, 232), 232);
+            return texture;
         }
 
         private void ShowInfo(string title, string text, Action back)
@@ -92,14 +113,6 @@ namespace SymphonyVR.Runtime
 
         // ---------- Библиотека ----------
 
-        private void ShowRivals()
-        {
-            goBack = ShowMain;
-            List<MenuItem> items = RivalLevel.All.Select(level => Item("level." + level.Name, () => { chosenRival = level; ShowSongs(); })).ToList();
-            items.Add(Item("menu.back", ShowMain));
-            Screen.ShowMenu(Text["menu.rival"], Text["rival.hint"], items);
-        }
-
         private string Genre(string tag) => Text.Has("genre." + tag) ? Text["genre." + tag] : tag;
 
         private void ShowSongs() => ShowSongs(3);
@@ -130,9 +143,9 @@ namespace SymphonyVR.Runtime
                 items.Add(new MenuItem(() => label, () => OpenSong(track)));
             }
             items.Add(Item("menu.back", ShowMain));
-            string text = chosenRival == null ? "" : Text.Format("songs.rival", Text["level." + chosenRival.Name]);
+            string text = duoChosen ? Text["duo"] : chosenRival == null ? "" : Text.Format("songs.rival", Text["level." + chosenRival.Name]);
             if (Library.Problems.Count > 0) text += (text.Length > 0 ? "\n" : "") + Text.Format("songs.problems", Library.Problems.Count, Library.Problems[0]);
-            Screen.ShowMenu(Text[chosenRival == null ? "menu.play" : "menu.rival"], text, items, select);
+            Screen.ShowMenu(Text[chosenRival == null && !duoChosen ? "menu.play" : "menu.rival"], text, items, select);
         }
 
         private static string Clock(double seconds) => (int)seconds / 60 + ":" + ((int)seconds % 60).ToString("00");
@@ -159,14 +172,14 @@ namespace SymphonyVR.Runtime
             string text = Text.Format("song.body", map.Artist.Length == 0 ? "—" : map.Artist, string.Join(", ", map.Tags.Select(Genre)), Math.Round(map.Bpm), map.BeatsPerBar, Clock(map.Duration), map.Notes.Count);
             text += "\n" + (Profile.Best.TryGetValue(map.TrackId, out BestResult best) ? Text.Format("song.best.full", best.Score, SessionReport.RankFor(best.Accuracy), best.Accuracy * 100) : Text["song.best.none"]);
             if (user && speed != 1) text += "\n" + Text["song.pitch"];
-            var levels = new RivalLevel[] { null }.Concat(RivalLevel.All).ToList();
+            var levels = new RivalLevel[] { null }.Concat(Rivals).ToList();
             var items = new List<MenuItem>
             {
-                Item("song.play", () => Play(new Performance { Track = Variant(track).AtSpeed(speed), Rival = chosenRival, Ranked = speed == 1, Exit = () => ShowSong(track, 0) }))
+                Item("song.play", () => Play(new Performance { Track = Variant(track).AtSpeed(speed), Rival = chosenRival, Duo = duoChosen, Ranked = speed == 1 && !duoChosen, Exit = () => ShowSong(track, 0) }))
             };
             if (!user) items.Add(Choice(() => Text.Format("song.difficulty", Text["difficulty." + difficulty]), side => { difficulty = Turn(MapTools.Difficulties, difficulty, side); ShowSong(track); }));
             items.Add(Choice(() => Text.Format("song.speed", speed * 100), side => { speed = Turn(Speeds, speed, side); ShowSong(track); }));
-            items.Add(Choice(() => Text.Format("song.rival", chosenRival == null ? Text["off"] : Text["level." + chosenRival.Name]), side => { chosenRival = Turn(levels, chosenRival, side); ShowSong(track); }));
+            if (!duoChosen) items.Add(Choice(() => Text.Format("song.rival", chosenRival == null ? Text["off"] : Text["level." + chosenRival.Name]), side => { chosenRival = Turn(levels, chosenRival, side); ShowSong(track); }));
             items.Add(Item("song.practice", () => ShowPractice(track, 0)));
             items.Add(Item("song.preview", () => StartCoroutine(Preview(track))));
             items.Add(new MenuItem(() => Text[favorite ? "song.unfavorite" : "song.favorite"], () =>
@@ -182,6 +195,7 @@ namespace SymphonyVR.Runtime
             }
             items.Add(Item("menu.back", ShowSongs));
             Screen.ShowMenu(track.Map.Title, text, items, select);
+            Screen.ShowPicture(Cover(map), Text.Format("song.line", map.Title, Text["difficulty." + map.Difficulty], Math.Round(map.Bpm), Clock(map.Duration)));
         }
 
         private IEnumerator Preview(Track track)
@@ -236,6 +250,7 @@ namespace SymphonyVR.Runtime
                 int index = i;
                 items.Add(new MenuItem(() => index + 1 + ". " + Text["lesson." + lessons[index].Id] + Done(Profile.Lessons.Contains(lessons[index].Id)), () => OpenLesson(index)));
             }
+            items.Add(Item("plan", ShowPlan));
             items.Add(Item("menu.back", ShowMain));
             Screen.ShowMenu(Text["menu.training"], Text.Format("training.hint", Lesson.PassAccuracy * 100), items, select);
         }
@@ -295,38 +310,6 @@ namespace SymphonyVR.Runtime
                 })),
                 Item("menu.back", ShowChallenges)
             }, 0);
-        }
-
-        private void ShowConcert()
-        {
-            goBack = ShowMain;
-            List<Track> program = ConcertResult.Program.Select(id => Track.From(songs.First(s => s.Map.TrackId == id))).ToList();
-            Audio.Request(program[0]);
-            string list = string.Join("\n", program.Select((t, i) => i + 1 + ". " + t.Map.Title));
-            Screen.ShowMenu(Text["menu.concert"], Text.Format("concert.hint", list, Profile.BestConcert), new List<MenuItem>
-            {
-                Item("concert.start", () => PlayConcert(program, 0, new ConcertResult())), Item("menu.back", ShowMain)
-            }, 0);
-        }
-
-        private void PlayConcert(List<Track> program, int index, ConcertResult result)
-        {
-            bool last = index + 1 == program.Count;
-            Play(new Performance
-            {
-                Track = program[index], Ranked = true, Exit = ShowConcert,
-                Completed = r =>
-                {
-                    // Повтор номера заменяет его прежний результат, а не добавляет ещё один.
-                    if (result.Songs.Count > index) result.Songs.RemoveRange(index, result.Songs.Count - index);
-                    result.Songs.Add(r);
-                    if (!last) { Audio.Request(program[index + 1]); return Text.Format("concert.part", index + 1, program.Count, result.Score); }
-                    bool best = result.Score > Profile.BestConcert;
-                    Profile.BestConcert = Math.Max(Profile.BestConcert, result.Score);
-                    return Text.Format("concert.total", result.Score, result.Accuracy * 100) + (best ? " " + Text["results.record"] : "");
-                },
-                Next = () => last ? new List<MenuItem>() : new List<MenuItem> { Item("concert.next", () => PlayConcert(program, index + 1, result)) }
-            });
         }
     }
 }

@@ -11,14 +11,6 @@ namespace SymphonyVR.Runtime
     /// <summary>Beatmap Studio: шкала времени с волной и пятью строками инструментов. Правки выполняет BeatmapStudio из ядра.</summary>
     public sealed class StudioView : MonoBehaviour
     {
-        private sealed class Timeline : MaskableGraphic
-        {
-            public Action<VertexHelper> Draw;
-            protected override void OnPopulateMesh(VertexHelper vh) { vh.Clear(); Draw?.Invoke(vh); }
-        }
-
-        private sealed class Button { public Image Back; public Text Text; public Func<string> Label; public Action Run; }
-
         private const float Left = -480, Right = 600, WaveTop = 250, WaveBottom = 150, RowsTop = 140, RowHeight = 62;
         private const float RowsBottom = RowsTop - RowHeight * 5;
         private static readonly int[] Grids = { 1, 2, 3, 4, 6, 8 };
@@ -28,9 +20,8 @@ namespace SymphonyVR.Runtime
         private TempoMap tempo;
         private float[] audioData, wave;
         private Timeline timeline;
-        private RectTransform area;
         private Text title, status;
-        private readonly List<Button> buttons = new List<Button>();
+        private ButtonRow buttons;
         private readonly List<Text> bars = new List<Text>();
         private double viewStart, cursor, playFrom;
         private float pixelsPerBeat = 60;
@@ -51,21 +42,11 @@ namespace SymphonyVR.Runtime
         public void Build(SymphonyApp owner)
         {
             app = owner;
-            ScreenView.SetupOverlay(gameObject.AddComponent<Canvas>(), gameObject.AddComponent<CanvasScaler>());
-            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            Image back = ScreenView.Box(transform, new Color(0.03f, 0.036f, 0.06f, 0.985f));
-            ScreenView.Place(back.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2600, 720));
-            area = back.rectTransform;
+            Font font = ScreenView.SetupPage(gameObject);
             title = ScreenView.Label(font, transform, 28, TextAnchor.UpperLeft, new Vector2(-10, 320), new Vector2(1180, 40), ScreenView.Ink);
             title.fontStyle = FontStyle.Bold;
             status = ScreenView.Label(font, transform, 18, TextAnchor.UpperLeft, new Vector2(-10, 285), new Vector2(1180, 28), ScreenView.Muted);
-            var graphic = new GameObject("Timeline");
-            graphic.transform.SetParent(transform, false);
-            graphic.AddComponent<CanvasRenderer>();
-            timeline = graphic.AddComponent<Timeline>();
-            timeline.raycastTarget = false;
-            timeline.Draw = DrawTimeline;
-            ScreenView.Place(timeline.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1280, 720));
+            timeline = Timeline.Create(transform, DrawTimeline);
             for (int i = 0; i < 5; i++)
             {
                 Text label = ScreenView.Label(font, transform, 18, TextAnchor.MiddleRight, new Vector2(Left - 70, RowsTop - RowHeight * (i + 0.5f)), new Vector2(120, 30), StageView.Colors[InstrumentIds.Basic[i]]);
@@ -73,19 +54,12 @@ namespace SymphonyVR.Runtime
                 rowLabels.Add(label);
             }
             for (int i = 0; i < 40; i++) bars.Add(ScreenView.Label(font, transform, 14, TextAnchor.LowerLeft, Vector2.zero, new Vector2(40, 18), ScreenView.Muted));
-            var actions = new (string Key, Action Run)[]
+            buttons = new ButtonRow(font, transform, -215, new (Func<string>, Action)[]
             {
-                ("studio.play", TogglePlay), ("studio.auto", AutoNotes), ("studio.grid", NextGrid), ("studio.undo", () => { studio.Undo(); Changed(); }), ("studio.redo", () => { studio.Redo(); Changed(); }),
-                ("studio.properties", () => PropertiesRequested?.Invoke()), ("studio.test", () => { Stop(); TestRequested?.Invoke(); }), ("studio.save", Save), ("studio.exit", Exit)
-            };
-            for (int i = 0; i < actions.Length; i++)
-            {
-                (string key, Action run) = actions[i];
-                Image box = ScreenView.Box(transform, new Color(1, 1, 1, 0.07f));
-                ScreenView.Place(box.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-520 + (i % 5) * 245, -215 - (i / 5) * 46), new Vector2(236, 38));
-                Text text = ScreenView.Label(font, box.transform, 17, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(230, 34), ScreenView.Ink);
-                buttons.Add(new Button { Back = box, Text = text, Run = run, Label = () => key == "studio.grid" ? app.Text.Format(key, studio.GridDivisions) : app.Text[key] });
-            }
+                (() => app.Text["studio.play"], TogglePlay), (() => app.Text["studio.auto"], AutoNotes), (() => app.Text.Format("studio.grid", studio.GridDivisions), NextGrid),
+                (() => app.Text["studio.undo"], () => { studio.Undo(); Changed(); }), (() => app.Text["studio.redo"], () => { studio.Redo(); Changed(); }),
+                (() => app.Text["studio.properties"], () => PropertiesRequested?.Invoke()), (() => app.Text["studio.test"], () => { Stop(); TestRequested?.Invoke(); }), (() => app.Text["studio.save"], Save), (() => app.Text["studio.exit"], Exit)
+            });
             hint = ScreenView.Label(font, transform, 15, TextAnchor.UpperLeft, new Vector2(-10, -318), new Vector2(1250, 44), ScreenView.Muted);
             gameObject.SetActive(false);
         }
@@ -215,7 +189,6 @@ namespace SymphonyVR.Runtime
             title.text = studio.Map.Title + (dirty ? " *" : "");
             status.text = note.Length > 0 ? note : app.Text.Format("studio.status", studio.Map.Bpm, studio.Map.Notes.Count, studio.Selection.Count, cursor, studio.Map.Duration);
             status.color = confirmExit ? new Color(1, 0.7f, 0.4f) : ScreenView.Muted;
-            foreach (Button b in buttons) b.Text.text = b.Label();
             BarNumbers();
             timeline.SetVerticesDirty();
         }
@@ -258,13 +231,7 @@ namespace SymphonyVR.Runtime
             if (mouse == null) return;
             RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)transform, mouse.position.ReadValue(), null, out pointerNow);
             bool click = mouse.leftButton.wasPressedThisFrame;
-            foreach (Button b in buttons)
-            {
-                Rect r = b.Back.rectTransform.rect;
-                bool over = r.Contains(pointerNow - b.Back.rectTransform.anchoredPosition);
-                b.Back.color = new Color(1, 1, 1, over ? 0.18f : 0.07f);
-                if (over && click) { b.Run(); return; }
-            }
+            if (buttons.Tick(pointerNow, click)) return;
             float wheel = mouse.scroll.ReadValue().y;
             if (wheel != 0)
             {
@@ -333,8 +300,8 @@ namespace SymphonyVR.Runtime
         private void DrawTimeline(VertexHelper vh)
         {
             if (studio == null) return;
-            Quad(vh, Left, WaveBottom, Right, WaveTop, new Color(1, 1, 1, 0.03f));
-            for (int i = 0; i < 5; i++) Quad(vh, Left, RowsTop - RowHeight * (i + 1) + 2, Right, RowsTop - RowHeight * i, new Color(1, 1, 1, i % 2 == 0 ? 0.05f : 0.03f));
+            Timeline.Quad(vh, Left, WaveBottom, Right, WaveTop, new Color(1, 1, 1, 0.03f));
+            for (int i = 0; i < 5; i++) Timeline.Quad(vh, Left, RowsTop - RowHeight * (i + 1) + 2, Right, RowsTop - RowHeight * i, new Color(1, 1, 1, i % 2 == 0 ? 0.05f : 0.03f));
             int per = studio.Map.BeatsPerBar, grid = pixelsPerBeat / studio.GridDivisions < 7 ? 1 : studio.GridDivisions;
             double end = Beat(studio.Map.Duration);
             for (int g = (int)Math.Ceiling(viewStart * grid - 1e-6); g <= end * grid; g++)
@@ -342,7 +309,7 @@ namespace SymphonyVR.Runtime
                 float x = Left + (float)((double)g / grid - viewStart) * pixelsPerBeat;
                 if (x > Right) break;
                 bool beat = g % grid == 0, bar = g % (grid * per) == 0;
-                Quad(vh, x - (bar ? 1 : 0.5f), RowsBottom, x + (bar ? 1 : 0.5f), bar ? WaveTop : RowsTop, new Color(1, 1, 1, bar ? 0.35f : beat ? 0.16f : 0.06f));
+                Timeline.Quad(vh, x - (bar ? 1 : 0.5f), RowsBottom, x + (bar ? 1 : 0.5f), bar ? WaveTop : RowsTop, new Color(1, 1, 1, bar ? 0.35f : beat ? 0.16f : 0.06f));
             }
             float middle = (WaveTop + WaveBottom) / 2, half = (WaveTop - WaveBottom) / 2 - 4;
             var waveColor = new Color(0.25f, 0.8f, 0.95f, 0.7f);
@@ -354,7 +321,7 @@ namespace SymphonyVR.Runtime
                 int from = (int)((at + studio.Map.TimingOffset) * 100), to = Math.Max(from + 1, (int)((next + studio.Map.TimingOffset) * 100));
                 float peak = 0;
                 for (int i = Math.Max(0, from); i < to && i < wave.Length; i++) peak = Mathf.Max(peak, wave[i]);
-                Quad(vh, x, middle - peak * half - 0.5f, x + 1.5f, middle + peak * half + 0.5f, waveColor);
+                Timeline.Quad(vh, x, middle - peak * half - 0.5f, x + 1.5f, middle + peak * half + 0.5f, waveColor);
             }
             foreach (BeatmapNote n in studio.Map.Notes)
             {
@@ -364,24 +331,13 @@ namespace SymphonyVR.Runtime
                 bool picked = studio.Selection.Contains(n.Id);
                 if (picked && pressed && dragging && grabbed != null) x += pointerNow.x - pressedAt.x;
                 float y = RowsTop - RowHeight * (Row(n) + 0.5f), h = 10 + 14 * (float)n.Velocity;
-                if (picked) Quad(vh, x - 9, y - h - 3, x + 9, y + h + 3, Color.white);
-                Quad(vh, x - 6, y - h, x + 6, y + h, StageView.Colors[n.Instrument]);
+                if (picked) Timeline.Quad(vh, x - 9, y - h - 3, x + 9, y + h + 3, Color.white);
+                Timeline.Quad(vh, x - 6, y - h, x + 6, y + h, StageView.Colors[n.Instrument]);
             }
             float c = X(cursor);
-            if (c >= Left && c <= Right) Quad(vh, c - 1, RowsBottom, c + 1, WaveTop + 8, new Color(1, 0.55f, 0.35f));
+            if (c >= Left && c <= Right) Timeline.Quad(vh, c - 1, RowsBottom, c + 1, WaveTop + 8, new Color(1, 0.55f, 0.35f));
             if (pressed && dragging && grabbed == null)
-                Quad(vh, Mathf.Min(pressedAt.x, pointerNow.x), Mathf.Min(pressedAt.y, pointerNow.y), Mathf.Max(pressedAt.x, pointerNow.x), Mathf.Max(pressedAt.y, pointerNow.y), new Color(0.25f, 0.8f, 0.95f, 0.2f));
-        }
-
-        private static void Quad(VertexHelper vh, float x0, float y0, float x1, float y1, Color32 color)
-        {
-            int i = vh.currentVertCount;
-            vh.AddVert(new Vector3(x0, y0), color, Vector2.zero);
-            vh.AddVert(new Vector3(x0, y1), color, Vector2.zero);
-            vh.AddVert(new Vector3(x1, y1), color, Vector2.zero);
-            vh.AddVert(new Vector3(x1, y0), color, Vector2.zero);
-            vh.AddTriangle(i, i + 1, i + 2);
-            vh.AddTriangle(i, i + 2, i + 3);
+                Timeline.Quad(vh, Mathf.Min(pressedAt.x, pointerNow.x), Mathf.Min(pressedAt.y, pointerNow.y), Mathf.Max(pressedAt.x, pointerNow.x), Mathf.Max(pressedAt.y, pointerNow.y), new Color(0.25f, 0.8f, 0.95f, 0.2f));
         }
     }
 }

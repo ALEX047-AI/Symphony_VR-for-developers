@@ -50,11 +50,12 @@ namespace SymphonyVR.Runtime
             }
             ReducedEffects = profile.ReducedEffects;
             NoteSpeed = (float)profile.NoteSpeed;
-            if (venueId != profile.Venue) BuildVenue(profile.Venue);
-            foreach (Transform group in crowd) group.gameObject.SetActive(!profile.LowDetail);
+            ShowVenue(profile.Venue, profile.LowDetail);
+            foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                if (light.type == LightType.Directional) light.shadows = profile.LowQuality ? LightShadows.None : LightShadows.Soft;
             if (kitRoot != null) Discard(kitRoot);
             padViews.Clear();
-            Pads = StageModel.Pads(profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0));
+            Pads = StageModel.Pads(profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0), profile.KitDistance);
             kitRoot = new GameObject("Kit");
             kitRoot.transform.SetParent(transform, false);
             List<ModelPart> parts = StageModel.Kit(Pads);
@@ -172,6 +173,14 @@ namespace SymphonyVR.Runtime
 
         private Color VenueLight() => venueId == "arena" ? new Color(0.15f, 0.65f, 1f) : venueId == "hall" ? new Color(1f, 0.66f, 0.3f) : new Color(0.3f, 0.9f, 0.7f);
 
+        public string VenueId => venueId;
+
+        public void ShowVenue(string id, bool withoutCrowd)
+        {
+            if (venueId != id) BuildVenue(id);
+            foreach (Transform group in crowd) group.gameObject.SetActive(!withoutCrowd);
+        }
+
         private void BuildVenue(string id)
         {
             venueId = id;
@@ -286,7 +295,7 @@ namespace SymphonyVR.Runtime
                 case Finish.Skin: return (new Color(0.9f, 0.9f, 0.88f), 0, 0.35f, 0);
                 case Finish.Cymbal: return (new Color(0.95f, 0.72f, 0.3f), 0.9f, 0.7f, 0);
                 case Finish.Rubber: return (new Color(0.05f, 0.05f, 0.06f), 0, 0.25f, 0);
-                case Finish.Wood: return (new Color(0.4f, 0.22f, 0.1f), 0, 0.5f, 0);
+                case Finish.Wood: return (new Color(0.3f, 0.19f, 0.11f), 0, 0.5f, 0);
                 case Finish.Glow: return (new Color(0.15f, 0.65f, 1f), 0, 0.5f, 1.8f);
                 default: return (new Color(0.06f, 0.065f, 0.09f), 0.2f, 0.6f, 0);
             }

@@ -35,6 +35,7 @@ namespace SymphonyVR.EditorTools
         {
             EnsurePipeline();
             EnsureMaterial();
+            EnsureIcon();
             EnsureScene();
             ConfigurePlayer();
             ConfigureXr(BuildTargetGroup.Android);
@@ -84,6 +85,23 @@ namespace SymphonyVR.EditorTools
             material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             material.SetColor("_EmissionColor", Color.black);
             AssetDatabase.CreateAsset(material, MaterialPath);
+        }
+
+        private static void EnsureIcon()
+        {
+            const string path = "Assets/Symphony/Generated/Icon.png";
+            if (!File.Exists(path))
+            {
+                EnsureFolder(Generated);
+                var texture = new Texture2D(512, 512, TextureFormat.RGBA32, false);
+                texture.LoadRawTextureData(CoverArt.Logo(512));
+                texture.Apply();
+                File.WriteAllBytes(path, texture.EncodeToPNG());
+                Object.DestroyImmediate(texture);
+                AssetDatabase.ImportAsset(path);
+            }
+            Texture2D icon = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
         }
 
         private static void EnsureScene()

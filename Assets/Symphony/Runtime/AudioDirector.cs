@@ -25,7 +25,9 @@ namespace SymphonyVR.Runtime
         public int Resyncs => time.Resyncs;
         public int DrumEvents { get; private set; }
         public float DrumVolume { get; set; } = 1;
-        public float MusicVolume { get => music.volume; set => music.volume = value; }
+        public float MusicVolume { get; set; } = 1;
+        public float ClickVolume { get; set; } = 1;
+        public static float MasterVolume { get => AudioListener.volume; set => AudioListener.volume = value; }
         public bool MusicPlaying => music.isPlaying;
         /// <summary>Фактическая позиция звука в секундах — для проверки синхронизации.</summary>
         public double MusicSamplePosition => music.clip == null ? 0 : (double)music.timeSamples / music.clip.frequency;
@@ -90,9 +92,10 @@ namespace SymphonyVR.Runtime
         }
 
         /// <summary>Бесконечный метроном для свободной игры: повтор такта без разрыва.</summary>
-        public void StartLoop(double leadIn, bool audible)
+        public void StartLoop(double leadIn, bool audible, float volume)
         {
             StartSong(leadIn);
+            music.volume = volume;
             music.loop = true;
             music.mute = !audible;
         }
@@ -121,6 +124,7 @@ namespace SymphonyVR.Runtime
         public void StartSong(double leadIn)
         {
             music.loop = music.mute = false;
+            music.volume = MusicVolume;
             Tick(); // подготовка звука могла занять много времени, метка начала кадра уже устарела
             Clock.Start(leadIn);
             music.timeSamples = 0;

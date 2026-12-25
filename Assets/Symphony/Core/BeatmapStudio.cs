@@ -146,23 +146,36 @@ namespace SymphonyVR.Core
     /// </summary>
     public static class OnsetDetector
     {
-        public static List<double> Detect(float[] mono, int sampleRate, double sensitivity = 1.6)
+        /// <summary>Моменты резкого роста громкости. Подробности — в <see cref="DetectWeighted"/>.</summary>
+        public static List<double> Detect(float[] mono, int sampleRate, double sensitivity = 1.6) =>
+            DetectWeighted(mono, sampleRate, sensitivity).Select(o => o.Time).ToList();
+
+        /// <summary>
+        /// Атаки и их сила. Сигнал сначала дифференцируется: щелчок удара выделяется на фоне баса и аккордов,
+        /// а громкость сравнивается окнами по 20 мс, чтобы колебания самой низкой ноты не принимались за удары.
+        /// </summary>
+        public static List<(double Time, double Strength)> DetectWeighted(float[] mono, int sampleRate, double sensitivity = 1.6)
         {
             if (mono == null) throw new ArgumentNullException(nameof(mono));
             if (sampleRate <= 0) throw new ArgumentOutOfRangeException(nameof(sampleRate));
+            const int Window = 4;
             int hop = Math.Max(1, sampleRate / 200); // шаг 5 мс
             int frames = mono.Length / hop;
-            var rise = new double[frames];
-            double last = Math.Log(1e-4);
+            var energy = new double[frames];
+            double last = 0;
             for (int f = 0; f < frames; f++)
             {
-                double energy = 0;
-                for (int i = f * hop; i < (f + 1) * hop; i++) energy += mono[i] * mono[i];
-                double level = Math.Log(1e-4 + energy / hop);
-                rise[f] = Math.Max(0, level - last);
-                last = level;
+                for (int i = f * hop; i < (f + 1) * hop; i++) { double d = mono[i] - last; last = mono[i]; energy[f] += d * d; }
+                energy[f] /= hop;
             }
-            var result = new List<double>();
+            var rise = new double[frames];
+            for (int f = 0; f < frames; f++)
+            {
+                double before = 0, after = 0;
+                for (int k = 0; k < Window; k++) { if (f - 1 - k >= 0) before += energy[f - 1 - k]; if (f + k < frames) after += energy[f + k]; }
+                rise[f] = Math.Max(0, Math.Log((1e-7 + after / Window) / (1e-7 + before / Window)));
+            }
+            var result = new List<(double, double)>();
             for (int f = 0; f < frames; f++)
             {
                 double sum = 0;
@@ -174,7 +187,7 @@ namespace SymphonyVR.Core
                     count++;
                     if (Math.Abs(k - f) <= 6 && (rise[k] > rise[f] || (rise[k] == rise[f] && k < f))) peak = false;
                 }
-                if (peak && rise[f] > 0.5 && rise[f] > sensitivity * sum / count) result.Add((double)f * hop / sampleRate);
+                if (peak && rise[f] > 0.7 && rise[f] > sensitivity * sum / count) result.Add(((double)f * hop / sampleRate, rise[f]));
             }
             return result;
         }
@@ -206,20 +219,29 @@ namespace SymphonyVR.Core
         {
             bpm = firstBeat = 0;
             if (onsets.Count < 8) return false;
-            double bestScore = double.NegativeInfinity;
-            for (double candidate = 70; candidate <= 180; candidate += 0.5)
+            // Длина суммы единичных векторов: 1, если все атаки попали в одну фазу периода, около 0 при случайных фазах.
+            (double Length, double Phase) Coherence(double period)
             {
-                double beat = 60 / candidate, x = 0, y = 0, half = 0;
-                foreach (double t in onsets) { x += Math.Cos(2 * Math.PI * t / beat); y += Math.Sin(2 * Math.PI * t / beat); }
-                double phase = Math.Atan2(y, x) / (2 * Math.PI) * beat;
-                foreach (double t in onsets) half += Math.Cos(4 * Math.PI * (t - phase) / beat);
-                // Небольшое предпочтение темпам около 115 разрешает спор между темпом и его удвоением.
-                double score = (Math.Sqrt(x * x + y * y) + 0.5 * half) / onsets.Count - Math.Abs(Math.Log(candidate / 115)) * 0.15;
-                if (score <= bestScore) continue;
-                bestScore = score;
-                bpm = candidate;
-                firstBeat = phase < -0.01 ? phase + beat : Math.Max(0, phase);
+                double x = 0, y = 0;
+                foreach (double t in onsets) { x += Math.Cos(2 * Math.PI * t / period); y += Math.Sin(2 * Math.PI * t / period); }
+                return (Math.Sqrt(x * x + y * y) / onsets.Count, Math.Atan2(y, x) / (2 * Math.PI) * period);
             }
+            // Восьмые важнее долей: при ровных восьмых удары на долю и между долями взаимно гасятся.
+            // Небольшое предпочтение темпам около 115 разрешает спор между темпом и его удвоением.
+            double Score(double candidate) => Coherence(30 / candidate).Length + 0.5 * Coherence(60 / candidate).Length - Math.Abs(Math.Log(candidate / 115)) * 0.15;
+            double bestScore = double.NegativeInfinity;
+            void Search(double from, double to, double step, ref double best)
+            {
+                for (double c = from; c <= to; c += step) { double s = Score(c); if (s > bestScore) { bestScore = s; best = c; } }
+            }
+            Search(70, 180, 0.25, ref bpm);
+            Search(bpm - 0.25, bpm + 0.25, 0.01, ref bpm);
+            bpm = Math.Abs(bpm - Math.Round(bpm)) < 0.15 ? Math.Round(bpm) : Math.Round(bpm, 2);
+            double beat = 60 / bpm, half = Coherence(beat / 2).Phase, whole = Coherence(beat).Phase;
+            // Из двух возможных начал сетки восьмых выбирается ближайшее к фазе долей.
+            firstBeat = half + Math.Round((whole - half) / (beat / 2)) * beat / 2;
+            firstBeat = (firstBeat + 0.01 + beat) % beat - 0.01;
+            firstBeat = Math.Max(0, firstBeat);
             return true;
         }
     }
