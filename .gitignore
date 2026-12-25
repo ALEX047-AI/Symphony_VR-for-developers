@@ -1,0 +1,29 @@
+# Unity
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+*.csproj.user
+/*.csproj
+/*.sln
+/*.slnx
+*.apk
+*.aab
+*.unitypackage
+# .NET
+bin/
+obj/
+TestResults/
+# Среда
+.vs/
+.vscode/
+.idea/
+*.keystore
+*.jks
+.env
+.claude/
+__pycache__/

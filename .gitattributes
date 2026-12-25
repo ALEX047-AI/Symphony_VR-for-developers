@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.ps1 text eol=lf
+*.unity text merge=unityyamlmerge
+*.prefab text merge=unityyamlmerge
+*.asset text merge=unityyamlmerge
+*.png binary
+*.wav binary
+*.docx binary
+*.pptx binary

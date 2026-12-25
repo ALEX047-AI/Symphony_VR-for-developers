@@ -1,0 +1,12 @@
+{
+  "title": "Карта первого прототипа",
+  "audioFile": "",
+  "duration": 4.0,
+  "notes": [
+    { "id": "n1", "lane": 0, "time": 1.0 },
+    { "id": "n2", "lane": 1, "time": 1.5 },
+    { "id": "n3", "lane": 2, "time": 2.0 },
+    { "id": "n4", "lane": 3, "time": 2.5 },
+    { "id": "n5", "lane": 4, "time": 3.0 }
+  ]
+}

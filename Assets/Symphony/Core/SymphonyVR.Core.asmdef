@@ -1,0 +1,7 @@
+{
+  "name": "SymphonyVR.Core",
+  "rootNamespace": "SymphonyVR.Core",
+  "references": [],
+  "autoReferenced": true,
+  "noEngineReferences": true
+}
