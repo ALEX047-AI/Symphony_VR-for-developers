@@ -22,7 +22,8 @@ namespace SymphonyVR.Runtime
         private readonly Hand[] hands = { new Hand { Node = XRNode.LeftHand }, new Hand { Node = XRNode.RightHand } };
         private Transform cameraTransform;
         private XrScenario scenario;
-        private double scenarioStart;
+        private const double ScenarioStep = 1 / 120.0;
+        private double scenarioStart, scenarioTime;
         private bool menuHeld, confirmHeld, backHeld;
 
         /// <summary>Инструмент, системное время удара, сила, источник.</summary>
@@ -81,7 +82,7 @@ namespace SymphonyVR.Runtime
         public void RunScenario(XrScenario value)
         {
             scenario = value;
-            scenarioStart = Time.realtimeSinceStartupAsDouble;
+            scenarioStart = scenarioTime = Time.realtimeSinceStartupAsDouble;
             ScenarioHits.Clear();
             foreach (Hand hand in hands) hand.Detector.ResetTracking();
         }
@@ -116,15 +117,22 @@ namespace SymphonyVR.Runtime
             Struck?.Invoke(strike.Value.Instrument, strike.Value.Time, strike.Value.Velocity, "openxr");
         }
 
+        // Путь палочки известен заранее, поэтому долгий кадр делится на короткие шаги: удары не зависят от частоты кадров.
         private void TickScenario(double now)
         {
-            double t = now - scenarioStart;
-            for (int i = 0; i < hands.Length; i++)
+            int steps = System.Math.Max(1, (int)System.Math.Ceiling((now - scenarioTime) / ScenarioStep));
+            double from = scenarioTime;
+            for (int step = 1; step <= steps; step++)
             {
-                string hit = Drive(i, now, i == 0 ? scenario.Left(t) : scenario.Right(t), "simulator");
-                if (hit != null) ScenarioHits.Add(hit);
+                double at = from + (now - from) * step / steps, t = at - scenarioStart;
+                for (int i = 0; i < hands.Length; i++)
+                {
+                    string hit = Drive(i, at, i == 0 ? scenario.Left(t) : scenario.Right(t), "simulator");
+                    if (hit != null) ScenarioHits.Add(hit);
+                }
             }
-            if (t > scenario.Duration) scenario = null;
+            scenarioTime = now;
+            if (now - scenarioStart > scenario.Duration) scenario = null;
         }
 
         /// <summary>Ставит палочку кончиком в заданную точку и передаёт её тому же детектору, что и контроллер.</summary>

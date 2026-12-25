@@ -52,12 +52,13 @@ namespace SymphonyVR.Runtime
             }
         }
 
-        /// <summary>Обновляет подписи и возвращает true, если щелчок пришёлся на кнопку.</summary>
+        public void Refresh() { foreach (var b in buttons) b.Text.text = b.Label(); }
+
+        /// <summary>Возвращает true, если щелчок пришёлся на кнопку.</summary>
         public bool Tick(Vector2 pointer, bool click)
         {
             foreach (var b in buttons)
             {
-                b.Text.text = b.Label();
                 bool over = b.Back.rectTransform.rect.Contains(pointer - b.Back.rectTransform.anchoredPosition);
                 b.Back.color = new Color(1, 1, 1, over ? 0.18f : 0.07f);
                 if (over && click) { b.Run(); return true; }

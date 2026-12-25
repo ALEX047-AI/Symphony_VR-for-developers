@@ -93,6 +93,39 @@ namespace SymphonyVR.Runtime
             }
 
             app.ShowMain();
+            yield return Choose("menu.composer");
+            yield return Shot("25-composer");
+            yield return Tap(Key.Enter);
+            yield return WaitFor(() => app.IsPlaying, 20);
+            yield return new WaitForSecondsRealtime(9);
+            Check(app.IsPlaying && app.Audio.MusicPlaying && app.CurrentMap.TrackId.StartsWith("composer-"), "Сочинённая композиция не играет.");
+            yield return Shot("26-composed");
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+            yield return Choose("composer.keep");
+            yield return WaitFor(() => app.Library.Load().Any(t => t.Map.Tags.Contains("user")), 20);
+            Check(app.Library.Load().Count == 1 && app.Library.Problems.Count == 0, "Композиция не сохранилась в библиотеке.");
+
+            app.ShowMain();
+            yield return Choose("menu.training");
+            yield return Choose("echo");
+            yield return Shot("27-echo");
+            yield return Tap(Key.Enter);
+            yield return WaitFor(() => app.IsPlaying, 20);
+            Beatmap echo = app.CurrentMap;
+            yield return new WaitForSecondsRealtime((float)(2.5 + 60 / echo.Bpm * 5.5));
+            yield return Shot("28-echo-listen");
+            yield return WaitFor(() => app.Audio.Clock.Position > echo.Notes[0].Time, 10);
+            yield return Shot("29-echo-repeat");
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+
+            app.ShowMain();
+            yield return Choose("menu.challenges");
+            yield return Choose("daily");
+            yield return Shot("30-daily");
+
+            app.ShowMain();
             yield return Choose("menu.tools");
             yield return Choose("menu.lab");
             Check(app.Lab.IsOpen, "Лаборатория не открылась.");

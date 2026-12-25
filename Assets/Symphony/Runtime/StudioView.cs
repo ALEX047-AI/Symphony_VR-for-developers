@@ -60,7 +60,7 @@ namespace SymphonyVR.Runtime
                 (() => app.Text["studio.undo"], () => { studio.Undo(); Changed(); }), (() => app.Text["studio.redo"], () => { studio.Redo(); Changed(); }),
                 (() => app.Text["studio.properties"], () => PropertiesRequested?.Invoke()), (() => app.Text["studio.test"], () => { Stop(); TestRequested?.Invoke(); }), (() => app.Text["studio.save"], Save), (() => app.Text["studio.exit"], Exit)
             });
-            hint = ScreenView.Label(font, transform, 15, TextAnchor.UpperLeft, new Vector2(-10, -318), new Vector2(1250, 44), ScreenView.Muted);
+            hint = ScreenView.Label(font, transform, 15, TextAnchor.UpperLeft, new Vector2(0, -318), new Vector2(1216, 44), ScreenView.Muted);
             gameObject.SetActive(false);
         }
 
@@ -228,6 +228,7 @@ namespace SymphonyVR.Runtime
         private void Pointer()
         {
             Mouse mouse = Mouse.current;
+            buttons.Refresh();
             if (mouse == null) return;
             RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)transform, mouse.position.ReadValue(), null, out pointerNow);
             bool click = mouse.leftButton.wasPressedThisFrame;

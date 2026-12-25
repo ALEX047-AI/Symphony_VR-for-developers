@@ -75,6 +75,8 @@ namespace SymphonyVR.Core
         }
 
         /// <summary>Возвращает true, если установлен новый рекорд по очкам.</summary>
+        public int BestScore(string trackId) => Best.TryGetValue(trackId, out BestResult best) ? best.Score : 0;
+
         public bool Submit(SessionReport r)
         {
             if (Best.TryGetValue(r.TrackId, out BestResult old) && old.Score >= r.Score) return false;

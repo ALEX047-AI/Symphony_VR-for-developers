@@ -38,7 +38,7 @@ namespace SymphonyVR.Tests
             foreach (string venue in StageModel.Venues)
             {
             IEnumerable<MeshData> meshes = StageModel.Kit(StageModel.Pads()).Concat(StageModel.Venue(venue)).Concat(StageModel.Conductor()).Concat(StageModel.Pads().SelectMany(StageModel.Lane))
-                .Concat(StageModel.Crowd(venue).SelectMany(g => g)).Select(p => p.Mesh).Append(StageModel.Stick());
+                .Concat(StageModel.Crowd(venue).SelectMany(g => g)).Concat(StageModel.Musicians().SelectMany(g => g)).Select(p => p.Mesh).Append(StageModel.Stick());
             int triangles = 0;
             foreach (MeshData m in meshes)
                 for (int i = 0; i < m.Triangles.Count; i += 3)

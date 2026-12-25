@@ -14,16 +14,24 @@ namespace SymphonyVR.Core
         public Beatmap Map { get; private set; }
         private readonly int[] chords;     // корни аккордов по тактам, MIDI
         private readonly bool minor;
-        private readonly int arpeggioPerBeat;
+        private readonly int arpeggioPerBeat, tonic;
         private readonly BackingStyle style;
+        private readonly (double Beat, double Length, int Note)[] melody;
 
-        private DemoSong(int[] chords, bool minor, int arpeggioPerBeat, BackingStyle style)
+        private DemoSong(int[] chords, int tonic, bool minor, int arpeggioPerBeat, BackingStyle style, (double, double, int)[] melody)
         {
-            this.chords = chords; this.minor = minor; this.arpeggioPerBeat = arpeggioPerBeat; this.style = style;
+            this.chords = chords; this.tonic = tonic; this.minor = minor; this.arpeggioPerBeat = arpeggioPerBeat; this.style = style; this.melody = melody;
+        }
+
+        /// <summary>Трезвучие на ступени своей тональности: мажорное или минорное.</summary>
+        public static bool IsMinorChord(int root, int tonic, bool minorKey)
+        {
+            int degree = ((root - tonic) % 12 + 12) % 12;
+            return minorKey ? degree == 0 || degree == 2 || degree == 5 || degree == 7 : degree == 2 || degree == 4 || degree == 9;
         }
 
         /// <summary>Та же композиция в другом темпе. Звук синтезируется заново, поэтому высота тона сохраняется.</summary>
-        public DemoSong AtSpeed(double speed) => new DemoSong(chords, minor, arpeggioPerBeat, style) { Map = MapTools.Scale(Map, speed) };
+        public DemoSong AtSpeed(double speed) => new DemoSong(chords, tonic, minor, arpeggioPerBeat, style, melody) { Map = MapTools.Scale(Map, speed) };
 
         // Строка рисунка — один такт, символ — шестнадцатая: x удар, X акцент, точка — пауза.
         private static readonly string[] Order = { InstrumentIds.Kick, InstrumentIds.Snare, InstrumentIds.HiHat, InstrumentIds.Tom, InstrumentIds.Crash };
@@ -59,13 +67,13 @@ namespace SymphonyVR.Core
                 new[] { "X.......X.......", "....X...........", "x...x...x.......", "..........x.x.x.", "" }
             }, "rock", BackingStyle.Rock),
             // Свинг: доля делится на три, в такте 12 шагов.
-            Build("midnight-swing", "Полночный свинг", "normal", 126, 4, null, new[] { 38, 43, 36, 45 }, true, 1, 24, new[]
+            Build("midnight-swing", "Полночный свинг", "normal", 126, 4, null, new[] { 38, 43, 36, 45 }, false, 1, 24, new[]
             {
                 new[] { "x...........", "........x...", "x..x.xx..x.x", "", "" },
                 new[] { "x.....x.....", "..x.........", "x..x.xx..x.x", "", "" },
                 new[] { "x...........", "........x..x", "x..x.xx..x.x", "", "" },
                 new[] { "X.....x.....", "...X.x......", "x..x.x......", "......x.xx..", "X..........." }
-            }, "jazz", BackingStyle.Jazz),
+            }, "jazz", BackingStyle.Jazz, 36),
             Build("hall-at-dawn", "Рассвет над залом", "easy", 76, 3, null, new[] { 43, 40, 48, 38, 45, 41, 38, 43 }, false, 1, 24, new[]
             {
                 new[] { "X...........", "", "", "....x...x...", "" },
@@ -76,8 +84,8 @@ namespace SymphonyVR.Core
         };
 
         /// <param name="change">Такт и новый темп либо null.</param>
-        private static DemoSong Build(string id, string title, string difficulty, double bpm, int beatsPerBar, double[] change,
-            int[] chords, bool minor, int arp, int bars, string[][] patterns, string genre, BackingStyle style = BackingStyle.Synth)
+        internal static DemoSong Build(string id, string title, string difficulty, double bpm, int beatsPerBar, double[] change,
+            int[] chords, bool minor, int arp, int bars, string[][] patterns, string genre, BackingStyle style = BackingStyle.Synth, int? tonic = null, (double, double, int)[] melody = null)
         {
             const int IntroBars = 1;
             var map = new Beatmap
@@ -102,7 +110,7 @@ namespace SymphonyVR.Core
                             Time = Math.Round(tempo.BeatToTime(bar * beatsPerBar + (double)step * beatsPerBar / stepsPerBar), 6)
                         });
                     }
-            return new DemoSong(chords, minor, arp, style) { Map = map };
+            return new DemoSong(chords, tonic ?? chords[0], minor, arp, style, melody ?? new (double, double, int)[0]) { Map = map };
         }
 
         /// <summary>Аккомпанемент без ударных: их партию исполняет игрок.</summary>
@@ -112,10 +120,11 @@ namespace SymphonyVR.Core
             var data = new float[(int)Math.Ceiling(Map.Duration * Rate)];
             TempoMap tempo = Map.CreateTempoMap();
             int bars = (int)Math.Round(tempo.TimeToBeat(Map.Duration) / Map.BeatsPerBar);
-            int third = minor ? 3 : 4;
+            foreach (var m in melody)
+                Tone(data, tempo.BeatToTime(m.Beat), tempo.BeatToTime(m.Beat + m.Length) - tempo.BeatToTime(m.Beat), m.Note, 0.17, style == BackingStyle.Orchestra ? 0.8 : 2.2, 3, 0.02);
             for (int bar = 0; bar < bars; bar++)
             {
-                int root = chords[bar % chords.Length];
+                int root = chords[bar % chords.Length], third = IsMinorChord(root, tonic, minor) ? 3 : 4;
                 double start = tempo.BeatToTime(bar * Map.BeatsPerBar), end = tempo.BeatToTime((bar + 1) * Map.BeatsPerBar);
                 if (style != BackingStyle.Synth) { RenderBar(data, tempo, bar, root, third); continue; }
                 foreach (int note in new[] { root + 12, root + 12 + third, root + 19 }) Tone(data, start, end - start, note, 0.06, 1.2, 3);
@@ -151,7 +160,7 @@ namespace SymphonyVR.Core
                     int[] walk = { 0, third, 7, 9 };
                     for (int b = 0; b < beats; b++) Play(b, 0.9, root + walk[(b + bar) % 2 == 0 ? b % 4 : (4 - b) % 4], 0.3, 3.5, 3);
                     foreach (double beat in new[] { 2.0 / 3, 2 + 2.0 / 3 })
-                        foreach (int note in new[] { 12 + third, 19, 22, 26 }) Play(beat, 0.5, root + note, 0.08, 5, 2);
+                        foreach (int note in new[] { 12 + third, 19, third == 4 && (root - tonic) % 12 == 0 ? 23 : 22, 26 }) Play(beat, 0.5, root + note, 0.08, 5, 2);
                     for (int i = 0; bar % 2 == 1 && i < 3; i++) Play(1 + i, 0.6, root + new[] { 31, 29, 24 + third }[i], 0.1, 4, 4);
                     break;
                 default: // струнные с медленной атакой, контрабас и мелодия
@@ -163,16 +172,26 @@ namespace SymphonyVR.Core
             }
         }
 
-        internal static void Tone(float[] data, double start, double length, int midi, double gain, double decay, int harmonics, double attack = 0.008)
+        public static void Tone(float[] data, double start, double length, int midi, double gain, double decay, int harmonics, double attack = 0.008)
         {
-            double f = 440 * Math.Pow(2, (midi - 69) / 12.0);
+            double f = 440 * Math.Pow(2, (midi - 69) / 12.0), w = 2 * Math.PI * f / SoundSynth.SampleRate;
             int from = (int)(start * SoundSynth.SampleRate), count = (int)(length * SoundSynth.SampleRate);
+            // Синус и затухание считаются рекуррентно: на шлеме это экономит секунды загрузки.
+            double sin = 0, cos = 1, stepSin = Math.Sin(w), stepCos = Math.Cos(w), fall = 1, stepFall = Math.Exp(-decay / SoundSynth.SampleRate);
             for (int i = 0; i < count && from + i < data.Length; i++)
             {
-                double t = (double)i / SoundSynth.SampleRate, v = 0;
-                for (int h = 1; h <= harmonics; h++) v += Math.Sin(2 * Math.PI * f * h * t) / (h * h);
-                double envelope = Math.Min(1, t / attack) * Math.Min(1, (length - t) / 0.02) * Math.Exp(-decay * t);
-                data[from + i] += (float)(v * envelope * gain);
+                double t = (double)i / SoundSynth.SampleRate, v = sin, before = 0, now = sin;
+                for (int h = 2; h <= harmonics; h++)
+                {
+                    double next = 2 * cos * now - before; // sin(hx) через два предыдущих обертона
+                    before = now; now = next;
+                    v += now / (h * h);
+                }
+                data[from + i] += (float)(v * Math.Min(1, t / attack) * Math.Min(1, (length - t) / 0.02) * fall * gain);
+                double s = sin * stepCos + cos * stepSin;
+                cos = cos * stepCos - sin * stepSin;
+                sin = s;
+                fall *= stepFall;
             }
         }
     }

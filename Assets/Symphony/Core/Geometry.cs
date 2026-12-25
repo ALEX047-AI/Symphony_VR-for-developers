@@ -357,6 +357,44 @@ namespace SymphonyVR.Core
             return parts;
         }
 
+        /// <summary>Басист и клавишник: те же партии слышны в аккомпанементе. Детали с именем arm-move качаются отдельно.</summary>
+        public static List<List<ModelPart>> Musicians()
+        {
+            var bass = new List<ModelPart>();
+            var at = new Vec3(1.55, -0.2, 3.6);
+            var hip = at + new Vec3(0.04, 0.98, -0.24);
+            var neck = new Vec3(0.86, 0.5, 0);
+            AddFigure(bass, "bassist", at, 1.8, Finish.Rubber, 18);
+            bass.Add(Part("bass-body", Finish.Wood, hip, MeshData.Lathe(new[,] { { 0, -0.03 }, { 0.17, -0.03 }, { 0.185, 0 }, { 0.17, 0.03 }, { 0, 0.03 } }, 28), new Vec3(0, 0, -1)));
+            bass.Add(Part("bass-body", Finish.Wood, hip + neck * 0.17, MeshData.Lathe(new[,] { { 0, -0.03 }, { 0.125, -0.03 }, { 0.14, 0 }, { 0.125, 0.03 }, { 0, 0.03 } }, 28), new Vec3(0, 0, -1)));
+            bass.Add(Part("bass-neck", Finish.Dark, hip + neck * 0.55 + new Vec3(0, 0, -0.035), MeshData.Box(0.045, 0.72, 0.02), neck));
+            bass.Add(Part("bass-head", Finish.Wood, hip + neck * 0.96 + new Vec3(0, 0, -0.03), MeshData.Box(0.09, 0.16, 0.025), neck));
+            bass.Add(Part("bass-pickup", Finish.Metal, hip + neck * 0.08 + new Vec3(0, 0, -0.04), MeshData.Box(0.09, 0.03, 0.015), neck));
+            AddArm(bass, "arm-neck", at + new Vec3(0.24, 1.34, 0), hip + neck * 0.72 + new Vec3(0, -0.03, -0.05));
+            AddArm(bass, "arm-move", at + new Vec3(-0.24, 1.34, 0), hip + neck * 0.04 + new Vec3(0, 0.05, -0.07));
+
+            var keys = new List<ModelPart>();
+            at = new Vec3(2.75, -0.2, 2.75);
+            var board = at + new Vec3(-0.3, 0.98, -0.3);
+            AddFigure(keys, "keyboardist", at, 1.7, Finish.Shell, 18);
+            keys.Add(Part("keyboard", Finish.Rubber, board, MeshData.Box(1.1, 0.09, 0.32)));
+            keys.Add(Part("keyboard-keys", Finish.Skin, board + new Vec3(0, 0.05, 0.06), MeshData.Box(1.0, 0.02, 0.16)));
+            keys.Add(Part("keyboard-light", Finish.Glow, board + new Vec3(0, 0, -0.165), MeshData.Box(0.9, 0.012, 0.01)));
+            foreach (int side in new[] { -1, 1 })
+                keys.Add(Part("keyboard-stand", Finish.Metal, board + new Vec3(0, -0.5, 0), MeshData.Box(0.035, 1.2, 0.035), new Vec3(side * 0.7, 1, 0)));
+            AddArm(keys, "arm-left", at + new Vec3(-0.23, 1.27, 0), board + new Vec3(-0.2, 0.08, 0.05));
+            AddArm(keys, "arm-move", at + new Vec3(0.23, 1.27, 0), board + new Vec3(0.25, 0.08, 0.05));
+            return new List<List<ModelPart>> { bass, keys };
+        }
+
+        private static void AddArm(List<ModelPart> parts, string name, Vec3 shoulder, Vec3 hand)
+        {
+            Vec3 way = hand - shoulder;
+            double length = way.Length;
+            parts.Add(Part(name, Finish.Rubber, shoulder, MeshData.Lathe(new[,] { { 0, 0 }, { 0.045, 0.02 }, { 0.03, length }, { 0, length } }, 12), way));
+            parts.Add(new ModelPart { Name = name + "-hand", Finish = Finish.Skin, Position = shoulder, Up = way, Mesh = MeshData.Lathe(new[,] { { 0, length - 0.03 }, { 0.038, length }, { 0, length + 0.05 } }, 10) });
+        }
+
         /// <summary>Палочка: ось Y от рукояти к кончику, кончик в точке (0, Length, 0).</summary>
         public const double StickLength = 0.38;
         public static MeshData Stick() => MeshData.Lathe(new[,] { { 0, 0 }, { 0.007, 0.004 }, { 0.0075, 0.26 }, { 0.004, 0.355 }, { 0.006, 0.368 }, { 0, StickLength } }, 14);

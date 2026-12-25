@@ -45,7 +45,7 @@ namespace SymphonyVR.Runtime
             var items = new List<MenuItem>
             {
                 Item("menu.play", () => { chosenRival = null; duoChosen = false; ShowSongs(); }), Item("menu.training", ShowLessons), Item("menu.challenges", ShowChallenges),
-                Item("menu.concert", ShowConcert), Item("menu.rival", ShowRivals), Item("menu.free", StartFreePlay)
+                Item("menu.composer", ShowComposer), Item("menu.concert", ShowConcert), Item("menu.rival", ShowRivals), Item("menu.free", StartFreePlay)
             };
             if (!Application.isMobilePlatform && !Hands.HeadsetActive) items.Add(Item("menu.create", ShowCreate));
             items.Add(Item("menu.progress", ShowProgressScreen));
@@ -108,7 +108,7 @@ namespace SymphonyVR.Runtime
             if (found != null) return found.Map.Title;
             foreach (string d in MapTools.Difficulties)
                 if (trackId.EndsWith("-" + d) && library.FirstOrDefault(t => t.Map.TrackId + "-" + d == trackId) is Track t2) return t2.Map.Title + " (" + Text["difficulty." + d] + ")";
-            return trackId;
+            return Composer.FromId(trackId)?.Map.Title ?? trackId;
         }
 
         // ---------- Библиотека ----------
@@ -250,6 +250,7 @@ namespace SymphonyVR.Runtime
                 int index = i;
                 items.Add(new MenuItem(() => index + 1 + ". " + Text["lesson." + lessons[index].Id] + Done(Profile.Lessons.Contains(lessons[index].Id)), () => OpenLesson(index)));
             }
+            items.Add(Item("echo", ShowEcho));
             items.Add(Item("plan", ShowPlan));
             items.Add(Item("menu.back", ShowMain));
             Screen.ShowMenu(Text["menu.training"], Text.Format("training.hint", Lesson.PassAccuracy * 100), items, select);
@@ -287,6 +288,7 @@ namespace SymphonyVR.Runtime
         {
             goBack = ShowMain;
             List<MenuItem> items = Challenge.All().Select(c => new MenuItem(() => Text["challenge.name." + c.Id] + Done(Profile.Challenges.Contains(c.Id)), () => OpenChallenge(c))).ToList();
+            items.Insert(0, Item("daily", PlayDaily));
             items.Add(Item("menu.back", ShowMain));
             Screen.ShowMenu(Text["menu.challenges"], Text["challenges.hint"], items);
         }

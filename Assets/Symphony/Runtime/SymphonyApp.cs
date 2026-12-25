@@ -190,12 +190,13 @@ namespace SymphonyVR.Runtime
             session.Update(time);
             Beatmap map = current.Track.Map;
             double shown = time - (Profile.LatencyMs - Profile.VisualOffsetMs) / 1000 - map.TimingOffset, beat = tempo.TimeToBeat(shown);
-            Stage.ShowNotes(session.Engine, shown);
+            Stage.ShowNotes(calls == null ? session.Engine : null, shown);
             Stage.ShowBeat(Math.Max(0, beat), map.BeatsPerBar, time >= 0);
             Screen.ShowProgress((float)(time / map.Duration));
             // Отсчёт долей до начала музыки, а если вступление пустое — до первой ноты.
             double first = map.Notes.Count == 0 ? 0 : tempo.TimeToBeat(map.Notes[0].Time), left = first - beat;
             Screen.ShowCount(left > 0.02 && left <= map.BeatsPerBar && session.Engine.ResolvedCount == 0 ? Math.Ceiling(left - 0.02).ToString("F0") : "");
+            if (calls != null) ShowCalls(shown, beat);
             if (rival != null)
             {
                 rivalActions.Clear();
@@ -249,6 +250,7 @@ namespace SymphonyVR.Runtime
             public Track Track;
             public RivalLevel Rival;
             public bool Duo;
+            public List<BeatmapNote> Calls;                    // «Эхо»: ноты скрыты, показываются только удары программы
             public string Venue;                               // null — площадка из настроек
             public bool Ranked;                                // записывать рекорд и историю
             public Func<SessionReport, string> Completed;      // дополнительный текст итогов
@@ -281,6 +283,8 @@ namespace SymphonyVR.Runtime
             tempo = track.Map.CreateTempoMap();
             session = new GameSession(track.Map, null, Profile.LatencyMs);
             duo = current.Duo ? new DuoSession(track.Map, Profile.LatencyMs) : null;
+            calls = current.Calls;
+            nextCall = 0;
             ShowVenue(current.Venue ?? Profile.Venue);
             session.Judged += OnJudged;
             session.Engine.NoteMissed += i => Screen.ShowJudgement(Text["grade.Miss"], new Color(0.6f, 0.62f, 0.7f));
