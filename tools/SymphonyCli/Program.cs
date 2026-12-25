@@ -18,6 +18,7 @@ namespace SymphonyVR.Cli
             try
             {
                 if (args.Length == 2 && args[0] == "generate") return Generate(args[1]);
+                if (args.Length == 2 && args[0] == "site") return Site(args[1]);
                 if (args.Length >= 2 && args[0] == "validate") return Validate(args.Skip(1));
                 if ((args.Length == 2 || args.Length == 3) && args[0] == "rival") return Rival(args[1], args.Length == 3 ? ulong.Parse(args[2]) : 1);
                 if (args.Length == 1 && args[0] == "experiments") { Experiments.Run(); return 0; }
@@ -30,7 +31,7 @@ namespace SymphonyVR.Cli
                 Console.Error.WriteLine("Ошибка: " + ex.Message);
                 return 1;
             }
-            Console.Error.WriteLine("symphony-cli generate <каталог> | validate <карта.json>... | rival <карта.json> [seed] | replay <карта.json> <запись.json> | locales <ru.json> <en.json> | scene <файл.json> | experiments");
+            Console.Error.WriteLine("symphony-cli generate <каталог> | site <каталог> | validate <карта.json>... | rival <карта.json> [seed] | replay <карта.json> <запись.json> | locales <ru.json> <en.json> | scene <файл.json> | experiments");
             return 2;
         }
 
@@ -47,6 +48,58 @@ namespace SymphonyVR.Cli
             }
             foreach (string id in InstrumentIds.Basic) Wav(Path.Combine(root, "Drums", id + ".wav"), SoundSynth.Drum(id));
             return 0;
+        }
+
+        /// <summary>Данные сайта: карты трёх сложностей, звук, обложки и эталонные прогоны движка для проверки его копии на JavaScript.</summary>
+        private static int Site(string root)
+        {
+            Directory.CreateDirectory(root);
+            var vectors = new List<object>();
+            foreach (DemoSong song in DemoSong.CreateAll())
+            {
+                var levels = new Dictionary<string, object>();
+                foreach (string difficulty in MapTools.Difficulties)
+                {
+                    Beatmap map = MapTools.Arrange(song.Map, difficulty);
+                    levels[difficulty] = map.Notes.SelectMany(n => new object[] { Math.Round(n.Time, 5), InstrumentIds.Basic.ToList().IndexOf(n.Instrument), Math.Round(n.Velocity, 2) }).ToList();
+                    vectors.Add(Vector(map, song.Map.TrackId, difficulty));
+                }
+                File.WriteAllText(Path.Combine(root, song.Map.TrackId + ".json"), Json.Write(new Dictionary<string, object>
+                {
+                    ["id"] = song.Map.TrackId, ["title"] = song.Map.Title, ["style"] = song.Map.Tags.First(t => t != "demo"), ["bpm"] = Math.Round(song.Map.Bpm, 3), ["beats"] = song.Map.BeatsPerBar,
+                    ["duration"] = Math.Round(song.Map.Duration, 3), ["levels"] = levels
+                }));
+                Wav(Path.Combine(root, song.Map.TrackId + ".wav"), song.RenderBacking());
+                File.WriteAllBytes(Path.Combine(root, song.Map.TrackId + ".rgba"), CoverArt.Cover(song.Map, 384));
+            }
+            File.WriteAllBytes(Path.Combine(root, "mark.rgba"), CoverArt.Mark(384));
+            foreach (string id in InstrumentIds.Basic) Wav(Path.Combine(root, "drum-" + id + ".wav"), SoundSynth.Drum(id));
+            File.WriteAllText(Path.Combine(root, "vectors.json"), Json.Write(vectors));
+            Console.WriteLine($"Композиций: {DemoSong.CreateAll().Count}, эталонных прогонов: {vectors.Count}");
+            return 0;
+        }
+
+        // Удары с промахами, лишними и поздними нажатиями: проверяются все ветви оценки.
+        private static object Vector(Beatmap map, string id, string difficulty)
+        {
+            var random = new SeededRandom((ulong)map.Notes.Count + 17);
+            var engine = new RhythmEngine(map);
+            var hits = new List<(double Time, int Drum)>();
+            foreach (BeatmapNote n in map.Notes)
+            {
+                if (random.Next() < 0.12) continue;
+                hits.Add((Math.Round(n.Time + (random.Next() - 0.5) * 0.3, 5), InstrumentIds.Basic.ToList().IndexOf(n.Instrument)));
+                if (random.Next() < 0.05) hits.Add((Math.Round(n.Time + random.Next(), 5), (int)(random.Next() * 5)));
+            }
+            hits = hits.OrderBy(h => h.Time).ToList();
+            foreach ((double time, int drum) in hits) engine.Hit(InstrumentIds.Basic[drum], time);
+            engine.Finish();
+            SessionReport r = SessionReport.From(engine);
+            return new Dictionary<string, object>
+            {
+                ["id"] = id, ["level"] = difficulty, ["hits"] = hits.SelectMany(h => new object[] { h.Time, h.Drum }).ToList(),
+                ["score"] = r.Score, ["combo"] = r.MaxCombo, ["perfect"] = r.Perfect, ["good"] = r.Good, ["miss"] = r.Miss, ["extra"] = r.ExtraHits, ["accuracy"] = r.Accuracy, ["rank"] = r.Rank
+            };
         }
 
         private static void Wav(string path, float[] data)

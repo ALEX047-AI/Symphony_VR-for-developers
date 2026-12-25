@@ -88,6 +88,27 @@ namespace SymphonyVR.Tests
         }
 
         [Test]
+        public void Take_WithUnevenFrames_ReplaysWithSameHits()
+        {
+            List<StrikePad> pads = StageModel.Pads();
+            StrikePad snare = pads.Single(p => p.Instrument == InstrumentIds.Snare);
+            for (uint seed = 1; seed <= 40; seed++)
+            {
+                var random = new SeededRandom(seed);
+                var take = new TrajectoryTake();
+                var detector = new StrikeDetector(pads);
+                for (double t = 0; t < 3; t += 0.01 + random.Next() * 0.05) // от 16 до 100 кадров в секунду
+                {
+                    Vec3 tip = StickTrajectory.Swing(snare, t % 0.6, 0.3, 0.25, 0.8);
+                    take.Add(t, null, tip);
+                    Strike? hit = detector.Sample(t, tip);
+                    if (hit.HasValue) take.Hits.Add(hit.Value.Instrument);
+                }
+                Assert.AreEqual(string.Join(",", take.Hits), string.Join(",", XrScenario.FromTake(take).Run(pads, 90)));
+            }
+        }
+
+        [Test]
         public void Take_ReplaysWithSameHits()
         {
             List<StrikePad> pads = StageModel.Pads();

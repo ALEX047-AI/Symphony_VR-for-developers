@@ -14,6 +14,8 @@ namespace SymphonyVR.Core
         public double Duration { get; private set; }
         /// <summary>Ожидаемые инструменты в порядке ударов; при одновременных ударах — сначала левая рука.</summary>
         public string[] Expected { get; private set; }
+        /// <summary>Моменты записанных образцов. Повтор идёт ровно по ним, поэтому даёт те же удары. У рассчитанных сценариев — null.</summary>
+        public IReadOnlyList<double> Moments { get; private set; }
         private Func<double, Vec3?> left, right;
 
         /// <summary>Положение кончика палочки; null — трекинг потерян.</summary>
@@ -46,17 +48,17 @@ namespace SymphonyVR.Core
         /// <summary>Повтор движений, записанных в лаборатории. Между образцами положение линейно интерполируется.</summary>
         public static XrScenario FromTake(TrajectoryTake take) => new XrScenario
         {
-            Id = "take", Duration = take.Duration, Expected = take.Hits.ToArray(), left = t => take.At(0, t), right = t => take.At(1, t)
+            Id = "take", Duration = take.Duration, Expected = take.Hits.ToArray(), left = t => take.At(0, t), right = t => take.At(1, t), Moments = take.Moments
         };
 
         public List<string> Run(IReadOnlyList<StrikePad> pads, double frameRate)
         {
             var hands = new[] { new StrikeDetector(pads), new StrikeDetector(pads) };
             var hits = new List<string>();
-            for (int i = 0; i / frameRate <= Duration; i++)
+            for (int i = 0; Moments != null ? i < Moments.Count : i / frameRate <= Duration; i++)
                 for (int h = 0; h < 2; h++)
                 {
-                    double t = i / frameRate;
+                    double t = Moments != null ? Moments[i] : i / frameRate;
                     Vec3? tip = h == 0 ? Left(t) : Right(t);
                     if (!tip.HasValue) { hands[h].ResetTracking(); continue; }
                     Strike? s = hands[h].Sample(t, tip.Value);
@@ -74,6 +76,7 @@ namespace SymphonyVR.Core
         public readonly List<string> Hits = new List<string>();
         public double Duration => samples.Count == 0 ? 0 : samples[samples.Count - 1].Time;
         public int Count => samples.Count;
+        public IReadOnlyList<double> Moments => samples.Select(s => s.Time).ToArray();
 
         public void Add(double time, Vec3? left, Vec3? right) { if (samples.Count == 0 || time > Duration) samples.Add((time, left, right)); }
 

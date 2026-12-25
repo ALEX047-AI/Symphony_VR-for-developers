@@ -11,7 +11,7 @@ namespace SymphonyVR.Core
         {
             uint hash = 2166136261;
             foreach (char c in map.TrackId) hash = (hash ^ c) * 16777619;
-            double hue = hash % 360 / 360.0;
+            double hue = hash * 273616753u / 4294967296.0; // множитель подобран так, чтобы шесть встроенных обложек различались цветом
             const int Sectors = 96;
             var density = new double[InstrumentIds.Basic.Count, Sectors];
             foreach (BeatmapNote n in map.Notes)
@@ -46,6 +46,16 @@ namespace SymphonyVR.Core
             }
             return color;
         });
+
+        /// <summary>Знак проекта без фона: круг с прозрачными углами.</summary>
+        public static byte[] Mark(int size)
+        {
+            byte[] data = Logo(size);
+            for (int j = 0, p = 3; j < size; j++)
+                for (int i = 0; i < size; i++, p += 4)
+                    data[p] = (byte)(255 * Edge(0.86 - Math.Sqrt(Math.Pow((i + 0.5) / size * 2 - 1, 2) + Math.Pow((j + 0.5) / size * 2 - 1, 2)), size));
+            return data;
+        }
 
         private static double Edge(double distance, int size) => Math.Max(0, Math.Min(1, distance * size / 2 + 0.5));
 

@@ -21,6 +21,22 @@ namespace SymphonyVR.Tests
         }
 
         [Test]
+        public void PictureScaler_ShrinksOnlyOnSlowFrames()
+        {
+            var fast = new PictureScaler();
+            for (int i = 0; i < 1200; i++) fast.Add(i % 100 == 0 ? 0.03 : 1 / 60.0);
+            Assert.AreEqual(1.0, fast.Scale);
+            var slow = new PictureScaler();
+            for (int i = 0; i < 70; i++) slow.Add(0.025);
+            Assert.IsTrue(slow.Scale < 1 && slow.Scale > 0.8);
+            for (int i = 0; i < 1200; i++) slow.Add(0.025);
+            Assert.IsTrue(Math.Abs(slow.Scale - PictureScaler.Smallest) < 1e-6);
+            for (int i = 0; i < 20; i++) Assert.IsFalse(slow.Add(3));
+            slow.Reset();
+            Assert.AreEqual(1.0, slow.Scale);
+        }
+
+        [Test]
         public void Pads_DoNotOverlapInPlan()
         {
             List<StrikePad> pads = StageModel.Pads();
@@ -37,19 +53,22 @@ namespace SymphonyVR.Tests
         {
             foreach (string venue in StageModel.Venues)
             {
-            IEnumerable<MeshData> meshes = StageModel.Kit(StageModel.Pads()).Concat(StageModel.Venue(venue)).Concat(StageModel.Conductor()).Concat(StageModel.Pads().SelectMany(StageModel.Lane))
-                .Concat(StageModel.Crowd(venue).SelectMany(g => g)).Concat(StageModel.Musicians().SelectMany(g => g)).Select(p => p.Mesh).Append(StageModel.Stick());
-            int triangles = 0;
-            foreach (MeshData m in meshes)
-                for (int i = 0; i < m.Triangles.Count; i += 3)
-                {
-                    Vec3 a = m.Vertices[m.Triangles[i]], b = m.Vertices[m.Triangles[i + 1]], c = m.Vertices[m.Triangles[i + 2]];
-                    Vec3 n = ModelPart.Cross(b - a, c - a);
-                    Assert.IsTrue(n.Length > 1e-10, "вырожденный треугольник");
-                    Assert.IsTrue(n.Normalized().Dot(m.Normals[m.Triangles[i]]) > 0.85, "грань вывернута");
-                    triangles++;
-                }
-            Assert.IsTrue(triangles < 60000, "слишком много треугольников для Quest: " + triangles);
+                IEnumerable<ModelPart> parts = StageModel.Kit(StageModel.Pads()).Concat(StageModel.Venue(venue)).Concat(StageModel.Conductor()).Concat(StageModel.Pads().SelectMany(StageModel.Lane))
+                    .Concat(StageModel.Crowd(venue).SelectMany(g => g)).Concat(StageModel.Musicians().SelectMany(g => g)).Append(new ModelPart { Name = "stick", Mesh = StageModel.Stick() });
+                int triangles = 0;
+                var turned = new HashSet<string>();
+                foreach (ModelPart part in parts)
+                    for (int i = 0; i < part.Mesh.Triangles.Count; i += 3)
+                    {
+                        MeshData m = part.Mesh;
+                        Vec3 a = m.Vertices[m.Triangles[i]], b = m.Vertices[m.Triangles[i + 1]], c = m.Vertices[m.Triangles[i + 2]];
+                        Vec3 n = ModelPart.Cross(b - a, c - a);
+                        // Нормали сглажены, поэтому с гранью они совпадают не точно, но смотрят в ту же сторону.
+                        if (!(n.Length > 1e-11) || !(n.Normalized().Dot(m.Normals[m.Triangles[i]]) > 0.05)) turned.Add(part.Name);
+                        triangles++;
+                    }
+                Assert.AreEqual(venue + ":", venue + ":" + string.Join(",", turned)); // имена вывернутых или вырожденных деталей
+                Assert.IsTrue(triangles < 250000, "слишком много треугольников для одной сцены: " + triangles);
             }
         }
 

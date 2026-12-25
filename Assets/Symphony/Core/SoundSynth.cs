@@ -25,6 +25,33 @@ namespace SymphonyVR.Core
         public static float[] Click(bool accent) =>
             Render(0.05, 6, (t, n) => Math.Sin(2 * Math.PI * (accent ? 1760 : 1175) * t) * Math.Exp(-t * 90) * 0.7);
 
+        /// <summary>Короткий звук интерфейса: переход по строкам или нажатие.</summary>
+        public static float[] Ui(bool press) => press
+            ? Render(0.16, 7, (t, n) => (Math.Sin(2 * Math.PI * 880 * t) * 0.5 + Math.Sin(2 * Math.PI * 1318.5 * Math.Max(0, t - 0.035)) * 0.6) * Math.Exp(-t * 30))
+            : Render(0.05, 8, (t, n) => (Math.Sin(2 * Math.PI * 1480 * t) * 0.7 + n * 0.08) * Math.Exp(-t * 95));
+
+        /// <summary>Аплодисменты: сотни отдельных хлопков разной высоты, которые сгущаются и редеют.</summary>
+        public static float[] Applause(double seconds)
+        {
+            var random = new SeededRandom(9);
+            var data = new float[(int)(seconds * SampleRate)];
+            int claps = (int)(seconds * 230);
+            for (int c = 0; c < claps; c++)
+            {
+                double at = random.Next(), level = Math.Min(1, at * 7) * Math.Pow(1 - at, 1.3) * (0.25 + 0.75 * random.Next());
+                double smooth = 0.25 + random.Next() * 0.45, decay = 120 + random.Next() * 160, low = 0, band = 0;
+                int start = (int)(at * (data.Length - 1500));
+                for (int i = 0; i < 1400; i++)
+                {
+                    // Полосовой шум: у каждой пары ладоней своя высота.
+                    low += smooth * (random.Next() * 2 - 1 - low);
+                    band += 0.08 * (low - band);
+                    data[start + i] += (float)((low - band) * level * Math.Exp(-i * decay / SampleRate) * Math.Min(1, i / 12.0));
+                }
+            }
+            return Normalize(data, 0.8f);
+        }
+
         // Частота плавно падает от (low + extra) к low; фаза — интеграл частоты.
         private static double Sweep(double t, double low, double extra, double rate) =>
             Math.Sin(2 * Math.PI * (low * t + extra * (1 - Math.Exp(-rate * t)) / rate));
