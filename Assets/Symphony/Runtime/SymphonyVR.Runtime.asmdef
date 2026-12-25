@@ -1,0 +1,6 @@
+{
+  "name": "SymphonyVR.Runtime",
+  "rootNamespace": "SymphonyVR.Runtime",
+  "references": ["SymphonyVR.Core", "Unity.InputSystem", "UnityEngine.UI"],
+  "autoReferenced": true
+}

@@ -20,6 +20,8 @@ namespace SymphonyVR.Cli
                 if (args.Length == 2 && args[0] == "generate") return Generate(args[1]);
                 if (args.Length >= 2 && args[0] == "validate") return Validate(args.Skip(1));
                 if ((args.Length == 2 || args.Length == 3) && args[0] == "rival") return Rival(args[1], args.Length == 3 ? ulong.Parse(args[2]) : 1);
+                if (args.Length == 2 && args[0] == "scene") return ExportScene(args[1]);
+                if (args.Length == 3 && args[0] == "locales") return CompareLocales(args[1], args[2]);
                 if (args.Length == 3 && args[0] == "replay") return PlayReplay(args[1], args[2]);
             }
             catch (Exception ex) when (ex is BeatmapException || ex is JsonFormatException || ex is IOException || ex is FormatException)
@@ -27,7 +29,7 @@ namespace SymphonyVR.Cli
                 Console.Error.WriteLine("Ошибка: " + ex.Message);
                 return 1;
             }
-            Console.Error.WriteLine("symphony-cli generate <каталог> | validate <карта.json>... | rival <карта.json> [seed] | replay <карта.json> <запись.json>");
+            Console.Error.WriteLine("symphony-cli generate <каталог> | validate <карта.json>... | rival <карта.json> [seed] | replay <карта.json> <запись.json> | locales <ru.json> <en.json> | scene <файл.json>");
             return 2;
         }
 
@@ -86,6 +88,41 @@ namespace SymphonyVR.Cli
             Print("replay", GameSession.Simulate(map, new RecordedInputProvider(replay.Actions), 90, replay.LatencyMs));
             return 0;
         }
+
+        private static int CompareLocales(string first, string second)
+        {
+            Localizer a = new Localizer(File.ReadAllText(first)), b = new Localizer(File.ReadAllText(second));
+            int problems = 0;
+            foreach (string key in a.Keys.Union(b.Keys))
+                if (!a.Keys.Contains(key) || !b.Keys.Contains(key) || Slots(a[key]) != Slots(b[key]))
+                {
+                    Console.WriteLine("ОШИБКА  строка " + key + " отсутствует или отличается подстановками");
+                    problems++;
+                }
+            if (problems == 0) Console.WriteLine($"OK      строк в каждой локализации: {a.Keys.Count()}");
+            return problems == 0 ? 0 : 1;
+        }
+
+        private static string Slots(string s) => string.Join(",", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d[^}]*\}").Select(m => m.Value).OrderBy(v => v));
+
+        /// <summary>Геометрия сцены в мировых координатах для просмотра без Unity.</summary>
+        private static int ExportScene(string file)
+        {
+            var parts = new List<object>();
+            foreach (ModelPart p in StageModel.Venue().Concat(StageModel.Kit(StageModel.Pads())))
+                parts.Add(new Dictionary<string, object>
+                {
+                    ["name"] = p.Name, ["finish"] = p.Finish.ToString(), ["instrument"] = p.Instrument,
+                    ["positions"] = Flatten(p.Mesh.Vertices.Select(v => p.ToWorld(v))), ["normals"] = Flatten(p.Mesh.Normals.Select(n => p.ToWorld(n, true))),
+                    ["triangles"] = p.Mesh.Triangles.Select(i => (object)i).ToList()
+                });
+            File.WriteAllText(file, Json.Write(parts));
+            Console.WriteLine($"Деталей: {parts.Count}, треугольников: {StageModel.Venue().Concat(StageModel.Kit(StageModel.Pads())).Sum(p => p.Mesh.Triangles.Count / 3)}");
+            return 0;
+        }
+
+        private static List<object> Flatten(IEnumerable<Vec3> source) =>
+            source.SelectMany(v => new object[] { Math.Round(v.X, 5), Math.Round(v.Y, 5), Math.Round(v.Z, 5) }).ToList();
 
         private static void Print(string name, SessionReport r) => Console.WriteLine(
             $"{name,-10} очки {r.Score,6}  точность {r.Accuracy * 100,5:F1}%  ранг {r.Rank}  P/G/M {r.Perfect}/{r.Good}/{r.Miss}  комбо {r.MaxCombo}  ошибка {r.MeanErrorMs:F1} ± {r.StdDevMs:F1} мс");

@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using SymphonyVR.Core;
+using UnityEngine;
+using UnityEngine.XR;
+
+namespace SymphonyVR.Runtime
+{
+    /// <summary>Две палочки: положение берётся у контроллеров OpenXR или у сценария симулятора.</summary>
+    public sealed class Hands : MonoBehaviour
+    {
+        private static readonly Quaternion Grip = Quaternion.Euler(70, 0, 0); // наклон палочки относительно контроллера
+
+        private sealed class Hand
+        {
+            public XRNode Node;
+            public Transform Stick;
+            public StrikeDetector Detector;
+            public bool Tracked;
+        }
+
+        private readonly Hand[] hands = { new Hand { Node = XRNode.LeftHand }, new Hand { Node = XRNode.RightHand } };
+        private Transform cameraTransform;
+        private XrScenario scenario;
+        private double scenarioStart;
+        private bool menuHeld, confirmHeld, backHeld;
+
+        /// <summary>Инструмент, системное время удара, сила, источник.</summary>
+        public event Action<string, double, double, string> Struck;
+        public List<string> ScenarioHits { get; } = new List<string>();
+        public bool ScenarioRunning => scenario != null;
+        public bool HeadsetActive => XRSettings.isDeviceActive;
+        public bool HeadTracked { get; private set; }
+        public bool LastHapticSent { get; private set; }
+        public int MenuStep { get; private set; }     // -1 вверх, +1 вниз — однократно на отклонение
+        public bool Confirm { get; private set; }
+        public bool Back { get; private set; }
+        public bool IsTracked(int hand) => hands[hand].Tracked;
+        public Vector3 HeadPosition => cameraTransform.localPosition;
+
+        public void Build(Transform cameraRoot, List<StrikePad> pads)
+        {
+            cameraTransform = cameraRoot;
+            foreach (Hand hand in hands)
+            {
+                hand.Detector = new StrikeDetector(pads);
+                if (hand.Stick != null) continue;
+                var stick = new GameObject(hand.Node + " stick");
+                stick.transform.SetParent(transform, false);
+                var part = new ModelPart { Name = "stick", Mesh = StageModel.Stick() };
+                stick.AddComponent<MeshFilter>().sharedMesh = part.ToUnityMesh(Vector3.zero);
+                stick.AddComponent<MeshRenderer>().sharedMaterial = Resources.Load<Material>("SymphonySurface");
+                hand.Stick = stick.transform;
+                stick.SetActive(false);
+            }
+            var subsystems = new List<XRInputSubsystem>();
+            SubsystemManager.GetSubsystems(subsystems);
+            foreach (XRInputSubsystem s in subsystems) s.TrySetTrackingOriginMode(TrackingOriginModeFlags.Floor);
+        }
+
+        private void OnEnable() => Application.onBeforeRender += UpdateHead;
+        private void OnDisable() => Application.onBeforeRender -= UpdateHead;
+
+        // Положение головы обновляется и перед отрисовкой, чтобы уменьшить видимую задержку.
+        private void UpdateHead()
+        {
+            if (cameraTransform == null || !HeadsetActive) { HeadTracked = false; return; }
+            InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.CenterEye);
+            HeadTracked = head.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 p) & head.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion r);
+            if (!HeadTracked) return;
+            cameraTransform.localPosition = p;
+            cameraTransform.localRotation = r;
+        }
+
+        public void RunScenario(XrScenario value)
+        {
+            scenario = value;
+            scenarioStart = Time.realtimeSinceStartupAsDouble;
+            ScenarioHits.Clear();
+            foreach (Hand hand in hands) hand.Detector.ResetTracking();
+        }
+
+        public void Tick()
+        {
+            UpdateHead();
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (scenario != null) TickScenario(now);
+            else foreach (Hand hand in hands) TickController(hand, now);
+            ReadButtons();
+        }
+
+        private void TickController(Hand hand, double now)
+        {
+            InputDevice device = InputDevices.GetDeviceAtXRNode(hand.Node);
+            hand.Tracked = device.isValid && device.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && tracked;
+            Vector3 position = Vector3.zero;
+            Quaternion rotation = Quaternion.identity;
+            if (hand.Tracked) hand.Tracked = device.TryGetFeatureValue(CommonUsages.devicePosition, out position) && device.TryGetFeatureValue(CommonUsages.deviceRotation, out rotation);
+            if (hand.Stick.gameObject.activeSelf != hand.Tracked) hand.Stick.gameObject.SetActive(hand.Tracked);
+            if (!hand.Tracked) { hand.Detector.ResetTracking(); return; }
+
+            rotation *= Grip;
+            hand.Stick.localPosition = position - rotation * Vector3.up * 0.08f; // рукоять чуть ниже ладони
+            hand.Stick.localRotation = rotation;
+            Strike? strike = hand.Detector.Sample(now, hand.Stick.TransformPoint(0, (float)StageModel.StickLength, 0).ToCore());
+            if (!strike.HasValue) return;
+            LastHapticSent = device.SendHapticImpulse(0, Mathf.Lerp(0.25f, 0.9f, (float)strike.Value.Velocity), 0.04f);
+            Struck?.Invoke(strike.Value.Instrument, strike.Value.Time, strike.Value.Velocity, "openxr");
+        }
+
+        private void TickScenario(double now)
+        {
+            double t = now - scenarioStart;
+            for (int i = 0; i < hands.Length; i++)
+            {
+                Hand hand = hands[i];
+                Vec3? tip = i == 0 ? scenario.Left(t) : scenario.Right(t);
+                hand.Tracked = tip.HasValue;
+                hand.Stick.gameObject.SetActive(hand.Tracked);
+                if (!tip.HasValue) { hand.Detector.ResetTracking(); continue; }
+                Vector3 end = tip.Value.ToUnity(), handle = end + new Vector3(i == 0 ? -0.12f : 0.12f, 0.12f, -0.34f).normalized * (float)StageModel.StickLength;
+                hand.Stick.position = handle;
+                hand.Stick.rotation = Quaternion.FromToRotation(Vector3.up, end - handle);
+                Strike? strike = hand.Detector.Sample(now, tip.Value);
+                if (!strike.HasValue) continue;
+                ScenarioHits.Add(strike.Value.Instrument);
+                Struck?.Invoke(strike.Value.Instrument, strike.Value.Time, strike.Value.Velocity, "simulator");
+            }
+            if (t > scenario.Duration) scenario = null;
+        }
+
+        private void ReadButtons()
+        {
+            float stick = 0;
+            bool confirm = false, back = false;
+            foreach (Hand hand in hands)
+            {
+                InputDevice device = InputDevices.GetDeviceAtXRNode(hand.Node);
+                if (!device.isValid) continue;
+                if (device.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 axis) && Mathf.Abs(axis.y) > Mathf.Abs(stick)) stick = axis.y;
+                if (device.TryGetFeatureValue(CommonUsages.primaryButton, out bool a)) confirm |= a;
+                if (device.TryGetFeatureValue(CommonUsages.secondaryButton, out bool b)) back |= b;
+            }
+            bool moved = Mathf.Abs(stick) > 0.6f;
+            MenuStep = moved && !menuHeld ? (stick > 0 ? -1 : 1) : 0;
+            Confirm = confirm && !confirmHeld;
+            Back = back && !backHeld;
+            menuHeld = moved;
+            confirmHeld = confirm;
+            backHeld = back;
+        }
+    }
+}

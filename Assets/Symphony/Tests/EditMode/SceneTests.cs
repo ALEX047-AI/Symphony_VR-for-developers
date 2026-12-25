@@ -101,3 +101,37 @@ namespace SymphonyVR.Tests
         }
     }
 }
+
+namespace SymphonyVR.Tests
+{
+    public class CalibrationTests
+    {
+        [Test]
+        public void Median_IgnoresSingleMistake()
+        {
+            var c = new LatencyCalibrator(0.5);
+            for (int i = 1; i <= 10; i++) c.AddTap(i * 0.5 + (i == 4 ? 0.2 : 0.035 + i % 3 * 0.005));
+            Assert.IsTrue(c.TryGetLatency(out double latency, out double spread));
+            Make.Near(40, latency, 5);
+            Assert.IsTrue(spread < 15);
+        }
+
+        [Test]
+        public void UnevenOrFewTaps_AreRejected()
+        {
+            var c = new LatencyCalibrator(0.5);
+            for (int i = 0; i < 7; i++) c.AddTap(i * 0.5);
+            Assert.IsFalse(c.TryGetLatency(out _, out _));
+            for (int i = 0; i < 20; i++) c.AddTap(i * 0.5 + (i % 5 - 2) * 0.08);
+            Assert.IsFalse(c.TryGetLatency(out _, out _));
+        }
+
+        [Test]
+        public void ClickTrack_StartsOnEveryBeat()
+        {
+            List<double> found = OnsetDetector.Detect(LatencyCalibrator.ClickTrack(0.5, 8), SoundSynth.SampleRate);
+            Assert.IsTrue(found.Count >= 7);
+            foreach (double t in found) Make.Near(Math.Round(t * 2) / 2, t, 0.015);
+        }
+    }
+}

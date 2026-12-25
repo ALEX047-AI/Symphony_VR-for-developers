@@ -1,0 +1,15 @@
+{
+  "name": "SymphonyVR.Editor",
+  "rootNamespace": "SymphonyVR.EditorTools",
+  "references": [
+    "SymphonyVR.Core",
+    "SymphonyVR.Runtime",
+    "Unity.RenderPipelines.Core.Runtime",
+    "Unity.RenderPipelines.Universal.Runtime",
+    "Unity.XR.Management",
+    "Unity.XR.Management.Editor",
+    "Unity.XR.OpenXR",
+    "Unity.XR.OpenXR.Features.MetaQuestSupport"
+  ],
+  "includePlatforms": ["Editor"]
+}

@@ -29,8 +29,12 @@ jobs:
           dotnet build tools/SymphonyCli -c Release -o build/cli
           dotnet build/cli/symphony-cli.dll generate build/content
           dotnet build/cli/symphony-cli.dll validate build/content/Beatmaps/*.json samples/*.json
+          dotnet build/cli/symphony-cli.dll locales Assets/Symphony/Resources/Localization/ru.json Assets/Symphony/Resources/Localization/en.json
           for f in build/content/Beatmaps/*.json; do dotnet build/cli/symphony-cli.dll rival "$f" 1; done
           (cd build/content && sha256sum Beatmaps/* Drums/* Music/*) | tee TestResults/content-${{ runner.os }}.sha256
+      - name: Проверка типов Unity-кода по заглушкам (не сборка Unity)
+        shell: pwsh
+        run: ./scripts/check-unity-code.ps1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
