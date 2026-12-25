@@ -21,19 +21,22 @@ namespace SymphonyVR.Tests
         }
 
         [Test]
-        public void PictureScaler_ShrinksOnlyOnSlowFrames()
+        public void PictureScaler_ShrinksOnlyWhenItHelps()
         {
             var fast = new PictureScaler();
             for (int i = 0; i < 1200; i++) fast.Add(i % 100 == 0 ? 0.03 : 1 / 60.0);
             Assert.AreEqual(1.0, fast.Scale);
-            var slow = new PictureScaler();
-            for (int i = 0; i < 70; i++) slow.Add(0.025);
-            Assert.IsTrue(slow.Scale < 1 && slow.Scale > 0.8);
-            for (int i = 0; i < 1200; i++) slow.Add(0.025);
-            Assert.IsTrue(Math.Abs(slow.Scale - PictureScaler.Smallest) < 1e-6);
-            for (int i = 0; i < 20; i++) Assert.IsFalse(slow.Add(3));
-            slow.Reset();
-            Assert.AreEqual(1.0, slow.Scale);
+
+            // Видеокарта не успевает: доля долгих кадров падает вместе с размером.
+            var graphics = new PictureScaler();
+            for (int i = 0; i < 3000; i++) graphics.Add(i % 100 < (graphics.Scale - 0.75) * 200 ? 0.025 : 1 / 60.0);
+            Assert.IsTrue(Math.Abs(graphics.Scale - 0.8) < 1e-6 || Math.Abs(graphics.Scale - 0.7) < 1e-6);
+
+            // Тормозит не видеокарта: размер возвращается.
+            var other = new PictureScaler();
+            for (int i = 0; i < 3000; i++) other.Add(0.025);
+            Assert.AreEqual(1.0, other.Scale);
+            for (int i = 0; i < 20; i++) Assert.IsFalse(other.Add(3));
         }
 
         [Test]

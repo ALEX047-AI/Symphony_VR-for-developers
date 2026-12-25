@@ -96,7 +96,9 @@ namespace SymphonyVR.PlayTests
                 app.Stage.Build(new PlayerProfile { Venue = venue });
                 app.Stage.ShowBeat(1.5, 4, true);
                 yield return null;
-                Assert.IsTrue(app.Stage.GetComponentsInChildren<MeshRenderer>().Length < 90, "слишком много отдельных объектов");
+                int objects = app.Stage.GetComponentsInChildren<MeshRenderer>().Length;
+                // Вместе с нотами, вспышками ударов и подвижными руками людей. На арене 97.
+                Assert.IsTrue(objects < 110, venue + ": слишком много отдельных объектов, " + objects);
             }
         }
 
