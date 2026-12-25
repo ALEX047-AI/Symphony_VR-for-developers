@@ -1,1 +1,59 @@
-# Symphony_VR-for-developers
+# Symphony VR
+
+Ритм-игра с виртуальной ударной установкой для Windows и Meta Quest 3. Игрок бьёт по барабанам палочками (в шлеме) или клавишами (на компьютере), а программа оценивает точность каждого удара.
+
+Версия в разработке: **0.4.0-dev**.
+
+| Часть | Состояние |
+| --- | --- |
+| Музыкальное ядро, карты, синтез звука, соперник, тренер, модель редактора | Реализовано, проверено тестами в .NET |
+| Сцена, меню, управление, симулятор XR, диагностика Quest | Код написан, в Unity **ещё не запускался** |
+| Сборка для Windows и APK для Quest 3 | Скрипты написаны, сборок **ещё не было** |
+| Испытания на физическом Quest 3 | Не проводились |
+
+Подробности — в [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md).
+
+## Проверить без Unity
+
+Нужен только PowerShell 7:
+
+```powershell
+pwsh scripts/test-local.ps1
+```
+
+С .NET SDK 8 те же тесты выполняет NUnit:
+
+```powershell
+dotnet test tests/Core.Tests
+```
+
+Создать карты и звуки, сыграть композицию виртуальным соперником:
+
+```powershell
+dotnet run --project tools/SymphonyCli -- generate build/content
+dotnet run --project tools/SymphonyCli -- rival build/content/Beatmaps/neon-avenue.json
+```
+
+## Открыть в Unity
+
+1. Установите Unity 6.3 LTS (6000.3) с модулями Windows и Android.
+2. Откройте папку репозитория в Unity Hub. Путь к папке должен быть без кириллицы и пробелов.
+3. Выполните меню **Symphony → Настроить проект**. Оно создаст материал, конвейер URP, сцену и настройки OpenXR.
+4. Откройте `Assets/Symphony/Scenes/Main.unity` и нажмите Play.
+
+Клавиши: `A` бас-барабан, `S` малый барабан, `D` хай-хэт, `F` том, `G` крэш. Стрелки и Enter — меню, Esc — пауза.
+
+## Структура
+
+- `Assets/Symphony/Core` — ядро на C# без зависимости от Unity;
+- `Assets/Symphony/Runtime` — игра в Unity;
+- `Assets/Symphony/Editor` — настройка проекта и сборка;
+- `Assets/Symphony/Tests` — тесты, общие для Unity и .NET;
+- `tools/SymphonyCli` — консольная утилита;
+- `docs` — документация, начните с [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Команда
+
+Александр Сухарев — основной разработчик и архитектор. Ярослав Ожерельев — автор исходной музыкальной концепции и тестировщик Meta Quest 3. Фёдор Телепнёв и Прохор Сергеев — участники команды.
+
+Лицензия проекта не назначена. Сведения о сторонних компонентах — в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
