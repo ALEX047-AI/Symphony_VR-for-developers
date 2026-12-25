@@ -8,7 +8,8 @@ flowchart TB
     D[DesktopInput: клавиши, геймпад, мышь]
     H[Hands: OpenXR и сценарии симулятора]
     A[SymphonyApp: состояние и режимы]
-    SV[StudioView: редактор карт]
+    SV[StudioView и PatternView: редактор и мастерская]
+    LAB[XrLab: палочки от мыши]
     AU[AudioDirector]
     ST[StageView]
     UI[ScreenView]
@@ -21,14 +22,17 @@ flowchart TB
     TR[Track: карта и звук]
     UL[UserLibrary: карты игрока]
     ED[BeatmapStudio]
-    CO[Coach и VirtualPlayer]
+    CO[Coach, VirtualPlayer, TrainingPlan, DuoSession]
+    PS[PatternSong]
   end
   D --> A
+  LAB --> H
   H --> SD --> A
   A --> GS --> RE
   BM --> TR --> RE
   UL --> TR
   SV --> ED --> BM
+  SV --> PS --> UL
   A --> SV
   RE --> CO
   A --> AU & ST & UI
@@ -52,7 +56,9 @@ flowchart TB
 
 `Track` объединяет карту и способ получить звук. Сложность, скорость и практика создают новый `Track` из существующего, поэтому сочетаются друг с другом.
 
-`SymphonyApp` разделён на файлы: состояние и ход игры, `Modes` — меню и режимы, `Create` — свободная игра и редактор, `Settings` — настройки и проверки.
+`SymphonyApp` разделён на файлы: состояние и ход игры, `Modes` — меню и режимы, `Create` — свободная игра и редактор, `Growth` — соперник под уровень, дуэт, план занятий, программа концерта и мастерская, `Settings` — настройки и проверки.
+
+В дуэте один и тот же поток действий идёт в общую сессию и в две личные, у каждой своя часть карты.
 
 ## Сборки
 
