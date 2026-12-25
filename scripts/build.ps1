@@ -35,6 +35,7 @@ Invoke-Unity "build-$Target" @('-buildTarget', $platform, '-executeMethod', "Sym
 $output = if ($Target -eq 'Quest') { "$root/Builds/Quest/SymphonyVR.apk" } else { "$root/Builds/Windows/SymphonyVR.exe" }
 if (-not (Test-Path $output)) { Write-Error "Unity сообщил об успехе, но файла нет: $output" }
 if ($Target -eq 'Windows') {
+    & "$PSScriptRoot/clean-paths.ps1"
     & "$PSScriptRoot/smoke.ps1"
     if ($LASTEXITCODE -ne 0) { Write-Error 'Проверка собранной игры не пройдена, подробности в Logs/smoke.' }
     $output = "$root/Builds/SymphonyVR-Windows.zip"
