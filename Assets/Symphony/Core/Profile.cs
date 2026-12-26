@@ -58,6 +58,8 @@ namespace SymphonyVR.Core
         public HashSet<string> Achievements = new HashSet<string>();
         public int BestConcert;
         public Wardrobe Wardrobe = new Wardrobe();
+        /// <summary>Звёзды турне: концерт и число от 1 до 3.</summary>
+        public Dictionary<string, int> Tour = new Dictionary<string, int>();
         public ConcertPlan Concert = ConcertPlan.Default();
         public List<HistoryEntry> History = new List<HistoryEntry>();
         public Dictionary<string, BestResult> Best = new Dictionary<string, BestResult>();
@@ -81,7 +83,7 @@ namespace SymphonyVR.Core
                 ("first", r != null && r.Perfect + r.Good > 0 && r.Miss < r.Perfect + r.Good), ("rank-s", r != null && r.Rank == "S"),
                 ("combo-100", r != null && r.MaxCombo >= 100), ("no-miss", r != null && r.Miss == 0 && r.Perfect + r.Good >= 50),
                 ("school", Lesson.All().All(l => Lessons.Contains(l.Id))), ("challenger", Challenge.All().All(c => Challenges.Contains(c.Id))),
-                ("concert", BestConcert > 0)
+                ("concert", BestConcert > 0), ("tour", Core.Tour.Stops.All(s => Core.Tour.StarsAt(Tour, s) > 0)), ("tour-gold", Core.Tour.Total(Tour) == Core.Tour.Stops.Count * Core.Tour.MaxStars)
             };
             var fresh = new List<string>();
             foreach ((string id, bool done) in rules) if (done && Achievements.Add(id)) fresh.Add(id);
@@ -103,7 +105,7 @@ namespace SymphonyVR.Core
             ["profileVersion"] = CurrentVersion, ["language"] = Language, ["musicVolume"] = MusicVolume, ["drumVolume"] = DrumVolume,
             ["latencyMs"] = LatencyMs, ["masterVolume"] = MasterVolume, ["clickVolume"] = ClickVolume, ["visualOffsetMs"] = VisualOffsetMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
             ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["keyHints"] = KeyHints, ["menuVolume"] = MenuVolume, ["crowdVolume"] = CrowdVolume, ["rivalVolume"] = RivalVolume, ["netName"] = NetName, ["kitScale"] = KitScale, ["cameraDistance"] = CameraDistance, ["cameraHeight"] = CameraHeight, ["laneLight"] = LaneLight,
-            ["judgements"] = Judgements, ["pauseOnFocusLoss"] = PauseOnFocusLoss, ["frameLimit"] = FrameLimit, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(), ["wardrobe"] = Wardrobe.Write(),
+            ["judgements"] = Judgements, ["pauseOnFocusLoss"] = PauseOnFocusLoss, ["frameLimit"] = FrameLimit, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(), ["wardrobe"] = Wardrobe.Write(), ["tour"] = Tour.ToDictionary(t => t.Key, t => (object)t.Value),
             ["favorites"] = List(Favorites), ["lessons"] = List(Lessons), ["challenges"] = List(Challenges), ["achievements"] = List(Achievements),
             ["history"] = History.Select(h => (object)new Dictionary<string, object>
                 { ["trackId"] = h.TrackId, ["score"] = h.Score, ["accuracy"] = h.Accuracy, ["meanErrorMs"] = h.MeanErrorMs, ["stdDevMs"] = h.StdDevMs, ["weak"] = h.Weak, ["date"] = h.Date }).ToList(),
@@ -132,6 +134,7 @@ namespace SymphonyVR.Core
                 Favorites = Set(o, "favorites"), Lessons = Set(o, "lessons"), Challenges = Set(o, "challenges"), Achievements = Set(o, "achievements")
             };
             if (o.TryGetValue("wardrobe", out object wardrobe) && wardrobe is Dictionary<string, object> bag) p.Wardrobe = Wardrobe.Parse(bag);
+            if (o.TryGetValue("tour", out object tour) && tour is Dictionary<string, object> stars) p.Tour = Core.Tour.Parse(stars);
             ConcertPlan concert = ConcertPlan.Parse(Json.Arr(o, "concert"));
             if (concert.Items.Count > 0) p.Concert = concert;
             foreach (object item in Json.Arr(o, "history"))

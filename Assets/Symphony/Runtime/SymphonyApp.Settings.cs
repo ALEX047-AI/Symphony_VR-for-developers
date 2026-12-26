@@ -38,7 +38,7 @@ namespace SymphonyVR.Runtime
         private void Commit(Action page)
         {
             ApplySettings();
-            if (settingsInPause && current != null) ShowVenue(current.Venue ?? Profile.Venue);
+            if (settingsInPause && current != null) ShowVenue(current.Venue ?? Profile.Venue, current.Audience);
             Save();
             page();
         }

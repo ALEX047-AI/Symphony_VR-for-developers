@@ -305,7 +305,13 @@ namespace SymphonyVR.Runtime
         public void ShowVenue(string id, bool withoutCrowd)
         {
             if (venueId != id) BuildVenue(id);
-            foreach (Transform group in crowd) group.gameObject.SetActive(!withoutCrowd);
+            ShowAudience(withoutCrowd ? 0 : crowd.Count);
+        }
+
+        /// <summary>Сколько групп зрителей пришло. Группы перемешаны, поэтому при меньшем числе ряды просто реже.</summary>
+        public void ShowAudience(int groups)
+        {
+            for (int g = 0; g < crowd.Count; g++) crowd[g].gameObject.SetActive(g < groups);
         }
 
         private void BuildVenue(string id)

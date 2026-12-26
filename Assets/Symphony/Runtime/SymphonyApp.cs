@@ -299,6 +299,7 @@ namespace SymphonyVR.Runtime
             public bool ShowNotes;                             // при прослушивании показать дорожки и ноты
             public Action Finished;                            // что делать после прослушивания
             public string Venue;                               // null — площадка из настроек
+            public int Audience = FullHouse;                   // сколько групп зрителей из четырёх
             public bool Ranked;                                // записывать рекорд и историю
             public Func<SessionReport, string> Completed;      // дополнительный текст итогов
             public Func<List<MenuItem>> Next;                  // строки меню итогов перед «Сначала»
@@ -334,7 +335,7 @@ namespace SymphonyVR.Runtime
             duo = current.Duo ? new DuoSession(track.Map, Profile.LatencyMs) : null;
             calls = current.Calls;
             nextCall = 0;
-            ShowVenue(current.Venue ?? Profile.Venue);
+            ShowVenue(current.Venue ?? Profile.Venue, current.Audience);
             if (!Listening) session.Judged += OnJudged;
             if (!Listening) session.Engine.NoteMissed += i => { if (Profile.Judgements) Screen.ShowJudgement(Text["grade.Miss"], new Color(0.6f, 0.62f, 0.7f)); };
             rival = null;

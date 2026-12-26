@@ -22,7 +22,7 @@ namespace SymphonyVR.Core
     /// <summary>Площадки. Сцена поднята над залом: игрок видит людей поверх её края.</summary>
     public static partial class StageModel
     {
-        public static readonly string[] Venues = { "arena", "hall", "studio" };
+        public static readonly string[] Venues = { "arena", "hall", "studio", "park" };
         public const double DeckHeight = -0.2, HouseFloor = -0.95, CrowdRadius = 6.9;
         private const double DeckRadius = 5.9;
 
@@ -34,6 +34,7 @@ namespace SymphonyVR.Core
                 case "arena": return Arena();
                 case "hall": return Hall();
                 case "studio": return Studio();
+                case "park": return Park();
                 default: throw new ArgumentException("Неизвестная площадка " + id + ".");
             }
         }
@@ -279,7 +280,112 @@ namespace SymphonyVR.Core
             return parts;
         }
 
-        /// <summary>Лучи прожекторов: на арене они движутся в такт, в зале и студии стоят.</summary>
+        /// <summary>Вечерний парк: сцена под открытым небом, колесо обозрения, гирлянды, деревья и палатки.</summary>
+        private static List<ModelPart> Park()
+        {
+            var parts = new List<ModelPart>();
+            var random = new SeededRandom(83);
+            AddDeck(parts, Finish.Parquet, Finish.Wood);
+            // Лужайка поднимается от сцены, поэтому задние ряды видны.
+            parts.Add(Part("grass", Finish.Cloth, new Vec3(0, 0, 0), MeshData.Lathe(new[,] { { 38.5, -0.3 }, { 10.2, -0.5 }, { 6.7, -0.96 }, { DeckRadius, -0.96 } }, 72), null, new Vec3(0.05, 0.17, 0.035)));
+            // Небо полосами: у горизонта закат, выше ночь.
+            const int Bands = 30;
+            Vec3 low = new Vec3(1.0, 0.36, 0.2), middle = new Vec3(0.3, 0.13, 0.38), top = new Vec3(0.025, 0.035, 0.13);
+            for (int i = 0; i < Bands; i++)
+            {
+                double t = (i + 0.5) / Bands, bottom = -0.5 + 27.0 * i / Bands;
+                Vec3 tint = t < 0.3 ? low + (middle - low) * (t / 0.3) : middle + (top - middle) * Math.Min(1, (t - 0.3) / 0.45);
+                parts.Add(Part("sky", Finish.Cloth, new Vec3(0, 0, 0), MeshData.Arc(new[,] { { 38, bottom + 27.0 / Bands }, { 38, bottom } }, Math.PI, 48), null, tint));
+            }
+            foreach ((double r, double height, double step, Vec3 tint) in new[] { (36.0, 3.4, 0.7, new Vec3(0.09, 0.05, 0.12)), (33.0, 1.9, 1.3, new Vec3(0.04, 0.045, 0.07)) })
+                for (int i = 0; i < 26; i++) // холмы
+                {
+                    double a = (i - 12.5) * 0.24, lift = height * (0.62 + 0.38 * Math.Sin(i * step + r));
+                    parts.Add(Part("hill", Finish.Cloth, new Vec3(Math.Sin(a) * r, -0.6, Math.Cos(a) * r), MeshData.Sphere(1, 14, 8).Scaled(6.5, lift, 1.6).Turned(a), null, tint));
+                }
+            Vec3 Around(double angle, double r, double y) => new Vec3(Math.Sin(angle) * r, y, Math.Cos(angle) * r);
+            parts.Add(Part("moon", Finish.Cloth, Around(0.12, 35, 8.6), MeshData.Sphere(0.85, 24, 14), null, new Vec3(6, 5.6, 4.6)));
+            // Деревья за спинами зрителей.
+            for (int i = 0; i < 30; i++)
+            {
+                double a = (i - 14.5) * 0.105 + (random.Next() - 0.5) * 0.05, r = 17 + random.Next() * 8, height = 2.3 + random.Next() * 1.3;
+                if (Math.Abs(a + 0.42) < 0.17) continue; // просвет, в котором видно колесо
+                Vec3 foot = Around(a, r, -0.45);
+                parts.Add(Tube("trunk", Finish.Wood, foot, foot + new Vec3(0, height * 0.6, 0), 0.16, 0.1, 8));
+                for (int k = 0; k < 4; k++)
+                {
+                    var shift = new Vec3((random.Next() - 0.5) * 1.5, height * 0.62 + k * 0.42, (random.Next() - 0.5) * 1.2);
+                    double size = 1.05 - k * 0.14 + random.Next() * 0.3, shade = 0.7 + random.Next() * 0.6;
+                    parts.Add(Part("crown", Finish.Cloth, foot + shift, MeshData.Sphere(size, 10, 7).Scaled(1, 0.82, 1), null, new Vec3(0.035, 0.13, 0.04) * shade));
+                }
+            }
+            AddWheel(parts, Around(-0.42, 27, 4.6), 4.3);
+            // Столбы с прожекторами и гирлянды между ними.
+            List<Vec3> posts = ParkPosts();
+            foreach (Vec3 post in posts)
+            {
+                parts.Add(Tube("post", Finish.Rubber, new Vec3(post.X, -0.7, post.Z), post, 0.06, 0.045, 10));
+                parts.Add(Part("post-top", Finish.Metal, post, MeshData.Sphere(0.09, 12, 8)));
+            }
+            foreach (LightPoint p in Garland(posts))
+                parts.Add(Part("garland", Finish.Glow, p.Position, MeshData.Sphere(0.042, 8, 6), null, p.Color));
+            for (int i = 0; i + 1 < posts.Count; i++)
+                for (int k = 0; k < 12; k++)
+                    parts.Add(Tube("garland-wire", Finish.Rubber, Hang(posts[i], posts[i + 1], k / 12.0), Hang(posts[i], posts[i + 1], (k + 1) / 12.0), 0.008, 0.008, 5));
+            // Палатки с полосатыми навесами.
+            foreach (double a in new[] { -0.72, 0.5, 0.74 })
+            {
+                Vec3 at = Around(a, 13.2, -0.5);
+                Vec3 Local(double x, double y, double z) => at + new Vec3(x * Math.Cos(a) - z * Math.Sin(a), y, -x * Math.Sin(a) - z * Math.Cos(a));
+                parts.Add(Part("stall", Finish.Wood, Local(0, 0.5, 0), MeshData.Bevel(2.1, 1.0, 0.8, 0.03).Turned(a)));
+                parts.Add(Part("stall-back", Finish.Cloth, Local(0, 1.15, -0.5), MeshData.Box(2.1, 2.3, 0.06).Turned(a), null, new Vec3(0.5, 0.3, 0.16)));
+                foreach (int side in new[] { -1, 1 }) parts.Add(Tube("stall-post", Finish.Wood, Local(side * 1.05, 0, 0.45), Local(side * 1.05, 2.05, 0.45), 0.035, 0.035, 8));
+                for (int k = 0; k < 7; k++)
+                    parts.Add(Part("awning", Finish.Cloth, Local((k - 3) * 0.33, 2.2, 0.05), MeshData.Bevel(0.33, 0.05, 1.5, 0.01).Turned(a), null, k % 2 == 0 ? new Vec3(0.75, 0.12, 0.1) : new Vec3(0.8, 0.74, 0.62)));
+                for (int k = 0; k < 3; k++) parts.Add(Part("bulb", Finish.Glow, Local((k - 1) * 0.6, 1.98, 0.5), MeshData.Sphere(0.05, 10, 6), null, new Vec3(1.6, 1.0, 0.45)));
+            }
+            foreach (int side in new[] { -1, 1 })
+                for (int k = 0; k < 2; k++) AddSpeaker(parts, new Vec3(side * 4.25, DeckHeight + k * 0.98, 3.75), 1.0, 0.95, side * 0.6);
+            return parts;
+        }
+
+        private static List<Vec3> ParkPosts() => new[] { -0.78, -0.47, -0.16, 0.16, 0.47, 0.78 }.Select(a => new Vec3(Math.Sin(a) * 11.4, 3.7, Math.Cos(a) * 11.4)).ToList();
+
+        // Провод провисает параболой.
+        private static Vec3 Hang(Vec3 a, Vec3 b, double t) => a + (b - a) * t + new Vec3(0, -2.6 * t * (1 - t), 0);
+
+        private static List<LightPoint> Garland(List<Vec3> posts)
+        {
+            var bulbs = new List<LightPoint>();
+            var colors = new[] { new Vec3(1.5, 0.95, 0.4), new Vec3(1.5, 0.45, 0.35), new Vec3(0.45, 1.1, 1.3) };
+            for (int i = 0; i + 1 < posts.Count; i++)
+                for (int k = 1; k < 12; k++)
+                    bulbs.Add(new LightPoint { Position = Hang(posts[i], posts[i + 1], k / 12.0) + new Vec3(0, -0.05, 0), Color = colors[(i * 11 + k) % 3] });
+            return bulbs;
+        }
+
+        /// <summary>Колесо обозрения вдали: обод, спицы, кабинки и огни.</summary>
+        private static void AddWheel(List<ModelPart> parts, Vec3 centre, double radius)
+        {
+            const int Spokes = 16;
+            double turn = Math.Atan2(centre.X, centre.Z);
+            Vec3 Rim(int i, double r, double depth) => centre + new Vec3(Math.Cos(i * 2 * Math.PI / Spokes) * r * Math.Cos(turn) + Math.Sin(turn) * depth, Math.Sin(i * 2 * Math.PI / Spokes) * r, -Math.Cos(i * 2 * Math.PI / Spokes) * r * Math.Sin(turn) + Math.Cos(turn) * depth);
+            var cabins = new[] { new Vec3(0.7, 0.16, 0.14), new Vec3(0.75, 0.5, 0.12), new Vec3(0.12, 0.4, 0.6) };
+            for (int i = 0; i < Spokes; i++)
+            {
+                parts.Add(Tube("wheel-rim", Finish.Metal, Rim(i, radius, 0), Rim(i + 1, radius, 0), 0.06, 0.06, 6));
+                parts.Add(Tube("wheel-rim", Finish.Metal, Rim(i, radius * 0.6, 0), Rim(i + 1, radius * 0.6, 0), 0.035, 0.035, 6));
+                parts.Add(Tube("wheel-spoke", Finish.Metal, centre, Rim(i, radius, 0), 0.035, 0.03, 6));
+                parts.Add(Part("wheel-cabin", Finish.Cloth, Rim(i, radius, 0) + new Vec3(0, -0.42, 0), MeshData.Bevel(0.52, 0.56, 0.5, 0.1).Turned(turn), null, cabins[i % 3]));
+                parts.Add(Part("wheel-light", Finish.Glow, Rim(i, radius, -0.12), MeshData.Sphere(0.09, 8, 6), null, i % 2 == 0 ? new Vec3(1.4, 0.7, 1.2) : new Vec3(1.4, 1.1, 0.5)));
+                parts.Add(Part("wheel-light", Finish.Glow, Rim(i, radius * 0.6, -0.12), MeshData.Sphere(0.06, 8, 6), null, new Vec3(1.4, 1.1, 0.5)));
+            }
+            foreach (int side in new[] { -1, 1 })
+                parts.Add(Tube("wheel-leg", Finish.Metal, centre, new Vec3(centre.X + side * 2.1 * Math.Cos(turn), -0.5, centre.Z - side * 2.1 * Math.Sin(turn)), 0.09, 0.12, 8));
+            parts.Add(Part("wheel-hub", Finish.Metal, centre, MeshData.Sphere(0.3, 14, 8)));
+        }
+
+        /// <summary>Лучи прожекторов: на арене они и в парке движутся в такт, в зале и студии стоят.</summary>
         public static List<Beam> Beams(string venue)
         {
             var beams = new List<Beam>();
@@ -289,6 +395,9 @@ namespace SymphonyVR.Core
                     var at = new Vec3(Math.Sin(a) * 11.2, 3.75, Math.Cos(a) * 11.2);
                     beams.Add(new Beam { Position = at, Direction = new Vec3(-Math.Sin(a) * 0.55, 0.12, -Math.Cos(a)), Length = 9, Radius = 0.95, Moving = true });
                 }
+            else if (venue == "park")
+                foreach (Vec3 post in ParkPosts())
+                    beams.Add(new Beam { Position = post, Direction = new Vec3(-post.X * 0.05, 0.12, -1), Length = 8, Radius = 0.85, Moving = true });
             else if (venue == "hall")
                 foreach (double x in new[] { -1.75, 1.55, 2.75 })
                     beams.Add(new Beam { Position = new Vec3(x * 1.9, 6.2, 7.6), Direction = new Vec3(x - x * 1.9, -6.2, 3.3 - 7.6), Length = 7.8, Radius = 1.0 });
@@ -311,7 +420,16 @@ namespace SymphonyVR.Core
                         double turn = (random.Next() - 0.5) * 2.2;
                         points.Add(new LightPoint { Position = new Vec3(Math.Sin(turn) * (r + 0.35), y + 1.05 + random.Next() * 0.3, Math.Cos(turn) * (r + 0.35)), Color = random.Next() < 0.6 ? a : b, Size = 0.05 + random.Next() * 0.04, Phase = random.Next(), Sway = 0.12 });
                     }
-            foreach (ModelPart lamp in Venue(venue).Where(p => p.Name == "candle" || p.Name == "sconce" || p.Name == "bulb" || p.Name == "footlight"))
+            if (venue == "park")
+            {
+                foreach (LightPoint bulb in Garland(ParkPosts())) points.Add(new LightPoint { Position = bulb.Position, Color = bulb.Color * 0.7, Size = 0.15, Phase = random.Next() });
+                for (int i = 0; i < 260; i++) // звёзды выше заката
+                {
+                    double turn = (random.Next() - 0.5) * 2 * Math.PI, y = 6.5 + random.Next() * 18;
+                    points.Add(new LightPoint { Position = new Vec3(Math.Sin(turn) * 36.5, y, Math.Cos(turn) * 36.5), Color = new Vec3(0.8, 0.85, 1) * Math.Min(1, (y - 5) / 8), Size = 0.06 + random.Next() * 0.08, Phase = random.Next() });
+                }
+            }
+            foreach (ModelPart lamp in Venue(venue).Where(p => p.Name == "candle" || p.Name == "sconce" || p.Name == "bulb" || p.Name == "wheel-light" || p.Name == "footlight"))
                 points.Add(new LightPoint { Position = lamp.Position, Color = venue == "arena" ? a : new Vec3(1, 0.72, 0.38), Size = lamp.Name == "footlight" ? 0.16 : 0.34, Phase = random.Next() });
             foreach (Beam beam in Beams(venue))
                 points.Add(new LightPoint { Position = beam.Position, Color = venue == "arena" ? a : new Vec3(1, 0.8, 0.5), Size = venue == "studio" ? 0.3 : 0.75, Phase = random.Next() });

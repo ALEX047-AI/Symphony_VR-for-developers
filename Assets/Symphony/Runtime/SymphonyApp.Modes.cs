@@ -52,7 +52,7 @@ namespace SymphonyVR.Runtime
             goBack = null;
             var items = new List<MenuItem>
             {
-                Item("menu.play", () => { chosenRival = null; duoChosen = false; ShowSongs(); }), Item("menu.training", ShowLessons), Item("menu.challenges", ShowChallenges),
+                Item("menu.play", () => { chosenRival = null; duoChosen = false; ShowSongs(); }), Item("menu.tour", () => ShowTour()), Item("menu.training", ShowLessons), Item("menu.challenges", ShowChallenges),
                 Item("menu.composer", ShowComposer), Item("menu.concert", ShowConcert), Item("menu.rival", ShowRivals), Item("menu.free", StartFreePlay)
             };
             if (!Application.isMobilePlatform && !Hands.HeadsetActive) items.Add(Item("menu.create", ShowCreate));
@@ -110,12 +110,13 @@ namespace SymphonyVR.Runtime
             var figures = new List<(string, string)>
             {
                 (Profile.History.Count.ToString(), Text["tile.played"]), (Profile.Lessons.Count + " / " + Lesson.All().Count, Text["menu.training"]),
-                (Challenge.All().Count(c => Profile.Challenges.Contains(c.Id)) + " / " + Challenge.All().Count, Text["menu.challenges"]), (Points(Profile.BestConcert), Text["tile.concert"])
+                (Challenge.All().Count(c => Profile.Challenges.Contains(c.Id)) + " / " + Challenge.All().Count, Text["menu.challenges"]), (Points(Profile.BestConcert), Text["tile.concert"]),
+                (Tour.Total(Profile.Tour) + " / " + Tour.Stops.Count * Tour.MaxStars, Text["menu.tour"])
             };
             string text = Text[Profile.History.Count == 0 ? "progress.empty" : "progress.recent"];
             foreach (HistoryEntry h in Enumerable.Reverse(Profile.History).Take(6)) text += "\n" + Text.Format("progress.line", h.Date, TitleOf(h.TrackId), h.Score, h.Accuracy * 100);
             text += "\n\n" + Text["progress.achievements"];
-            foreach (string id in new[] { "first", "rank-s", "combo-100", "no-miss", "school", "challenger", "concert" })
+            foreach (string id in new[] { "first", "rank-s", "combo-100", "no-miss", "school", "challenger", "concert", "tour", "tour-gold" })
                 text += "\n" + (Profile.Achievements.Contains(id) ? "★ " : "☆ ") + Text["achievement." + id];
             goBack = ShowMain;
             Screen.ShowMenu(Text["menu.progress"], text, new List<MenuItem> { Item("menu.back", ShowMain) }, -1, figures);

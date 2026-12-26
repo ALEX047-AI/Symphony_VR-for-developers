@@ -212,15 +212,19 @@ namespace SymphonyVR.Runtime
             View.transform.rotation = Quaternion.Slerp(View.transform.rotation, Quaternion.LookRotation(target - View.transform.position), smooth);
         }
 
-        private void ShowVenue(string venue)
+        private void ShowVenue(string venue, int audience = FullHouse)
         {
-            if (Stage.VenueId == venue) return;
-            if (Screen != null) Screen.Curtain();
-            Stage.ShowVenue(venue, Profile.LowDetail);
-            Audio.SetVenue(venue);
-            ApplyView();
+            if (Stage.VenueId != venue)
+            {
+                if (Screen != null) Screen.Curtain();
+                Stage.ShowVenue(venue, Profile.LowDetail);
+                Audio.SetVenue(venue);
+                ApplyView();
+            }
+            Stage.ShowAudience(Profile.LowDetail ? 0 : audience);
         }
 
+        private const int FullHouse = 4;
         private void RestoreVenue() => ShowVenue(Profile.Venue);
 
         // ---------- Творчество ----------

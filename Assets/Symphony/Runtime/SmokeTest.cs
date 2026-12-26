@@ -106,6 +106,7 @@ namespace SymphonyVR.Runtime
                 yield return Choose("pause.exit");
             }
 
+            yield return OnTour();
             app.ShowMain();
             yield return Choose("menu.composer");
             yield return Shot("25-composer");
@@ -335,7 +336,7 @@ namespace SymphonyVR.Runtime
             yield return Choose("plan");
             yield return Shot("23-plan");
 
-            foreach (string venue in new[] { "hall", "studio" })
+            foreach (string venue in new[] { "hall", "studio", "park" })
             {
                 app.Profile.Venue = venue;
                 app.Stage.Build(app.Profile);
@@ -408,11 +409,42 @@ namespace SymphonyVR.Runtime
 
         private void Check(bool ok, string problem) { if (!ok) errors.Add(problem); }
 
+        /// <summary>Турне: закрытый концерт не запускается, первый играется до конца и открывает следующий.</summary>
+        private IEnumerator OnTour()
+        {
+            app.ShowMain();
+            yield return Choose("menu.tour");
+            yield return Shot("33-tour");
+            yield return Choose("tour.final");
+            Check(app.Screen.Items.Count == 1, "Закрытый концерт турне можно начать.");
+            yield return Shot("34-tour-closed");
+            yield return Tap(Key.Escape);
+            yield return Choose("tour.school");
+            yield return Shot("35-tour-stop");
+            yield return Tap(Key.Enter);
+            yield return WaitFor(() => app.IsPlaying, 20);
+            yield return Play(false);
+            yield return WaitFor(() => app.LastReport != null, 10);
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return Shot("36-tour-result");
+            Check(app.Profile.Tour.TryGetValue("school", out int stars) && stars == 3, "Чистое исполнение не дало трёх звёзд.");
+            yield return Choose("tour.next");
+            Check(app.Stage.VenueId == "park", "Следующий концерт не открылся в парке.");
+            yield return Shot("37-tour-park");
+            yield return Tap(Key.Enter);
+            yield return WaitFor(() => app.IsPlaying, 20);
+            yield return new WaitForSecondsRealtime(7);
+            yield return Shot("38-tour-play");
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+        }
+
         /// <summary>Находит строку меню по тексту, доходит до неё стрелкой и нажимает Enter — как это делает человек.</summary>
         private IEnumerator Choose(string key)
         {
             string label = app.Text[key].Split('{')[0];
             int target = app.Screen.Items.ToList().FindIndex(i => i.Label().StartsWith(label));
+            if (target < 0) target = app.Screen.Items.ToList().FindIndex(i => i.Label().EndsWith(". " + label));
             if (target < 0) { errors.Add("Нет строки меню " + key + " на экране " + app.Screen.Title); yield break; }
             for (int guard = 0; app.Screen.Selected != target && guard < 60; guard++) yield return Tap(app.Screen.Selected < target ? Key.DownArrow : Key.UpArrow, 0.02f);
             yield return Tap(Key.Enter);
@@ -517,7 +549,23 @@ namespace SymphonyVR.Runtime
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void keybd_event(byte code, byte scan, uint flags, UIntPtr extra);
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint type);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetActiveWindow();
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint GetCurrentProcessId();
+
+        // Unity считает окно активным и тогда, когда Windows оставила впереди другую программу. Клавиши ушли бы ей.
+        private static bool InFront()
+        {
+            GetWindowThreadProcessId(GetForegroundWindow(), out uint process);
+            return process == GetCurrentProcessId();
+        }
+
+        private static void ToFront() => SetForegroundWindow(GetActiveWindow());
 #else
+        private static bool InFront() => Application.isFocused;
+        private static void ToFront() { }
         private static void keybd_event(byte code, byte scan, uint flags, UIntPtr extra) { }
         private static void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra) { }
         private static uint MapVirtualKey(uint code, uint type) => 0;
@@ -533,11 +581,12 @@ namespace SymphonyVR.Runtime
 
         private bool Focused()
         {
-            if (!Application.isFocused && !errors.Contains(NoFocus)) errors.Add(NoFocus);
-            return Application.isFocused;
+            bool front = Application.isFocused && InFront();
+            if (!front && !errors.Contains(NoFocus)) errors.Add(NoFocus);
+            return front;
         }
 
-        private const string NoFocus = "Окно игры потеряло фокус: не трогайте компьютер во время этой проверки.";
+        private const string NoFocus = "Окно игры не впереди: Windows оставила активной другую программу. Не трогайте компьютер во время этой проверки.";
 
         private IEnumerator Point(Vector2 target, bool click)
         {
@@ -553,17 +602,31 @@ namespace SymphonyVR.Runtime
             yield return new WaitForSecondsRealtime(0.3f);
         }
 
+        private static IEnumerator Watch(float seconds, Action<float> frame)
+        {
+            for (float left = seconds; left > 0; left -= Time.unscaledDeltaTime) { frame(Time.unscaledDeltaTime); yield return null; }
+        }
+
         private int RowOf(string key) => app.Screen.Items.ToList().FindIndex(i => i.Label().StartsWith(app.Text[key].Split('{')[0]));
 
         private IEnumerator RealInput()
         {
-            yield return WaitFor(() => Application.isFocused, 5);
+            if (!InFront()) { Debug.Log("Окно игры открылось не впереди, фокус Unity: " + Application.isFocused); ToFront(); }
+            yield return WaitFor(() => Application.isFocused && InFront(), 5);
+            yield return new WaitForSecondsRealtime(0.3f);
             if (!Focused()) yield break;
             var strikes = new List<string>();
             app.Struck += (id, time, velocity, source) => strikes.Add(source + ":" + id);
 
+            int events = 0;
+            float slowest = 0;
+            Action<UnityEngine.InputSystem.LowLevel.InputEventPtr, InputDevice> count = (e, device) => { if (device is Keyboard) events++; };
+            InputSystem.onEvent += count;
+            StartCoroutine(Watch(2, t => slowest = Mathf.Max(slowest, t)));
+            int before = app.Screen.Selected;
             yield return Tap(Key.DownArrow);
-            Check(app.Screen.Selected == 1, "Стрелка вниз не сдвинула выбор.");
+            InputSystem.onEvent -= count;
+            Check(app.Screen.Selected == before + 1, "Стрелка вниз не сдвинула выбор: строка " + before + " -> " + app.Screen.Selected + ", событий клавиатуры " + events + ", самый долгий кадр " + (slowest * 1000).ToString("F0") + " мс, после запуска " + Time.realtimeSinceStartup.ToString("F1") + " с.");
             if (errors.Count > 0) yield break; // дальше проверять нечего: ввод не доходит
             yield return Tap(Key.DownArrow, 0.8f);
             Check(app.Screen.Selected >= 4, "Удержанная стрелка не листает меню.");
