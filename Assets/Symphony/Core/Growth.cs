@@ -73,7 +73,7 @@ namespace SymphonyVR.Core
         private static readonly Dictionary<string, string> Exercises = new Dictionary<string, string>
         {
             [InstrumentIds.Kick] = "backbeat", [InstrumentIds.Snare] = "backbeat", [InstrumentIds.HiHat] = "eighths",
-            [InstrumentIds.Tom] = "tour", [InstrumentIds.Crash] = "fill"
+            [InstrumentIds.Tom] = "toms", [InstrumentIds.Crash] = "fill", [InstrumentIds.Floor] = "toms", [InstrumentIds.Ride] = "ride"
         };
 
         public static List<PlanItem> Build(PlayerProfile profile)
@@ -106,7 +106,7 @@ namespace SymphonyVR.Core
         public static readonly IReadOnlyList<string>[] Parts =
         {
             new[] { InstrumentIds.Kick, InstrumentIds.Snare },
-            new[] { InstrumentIds.HiHat, InstrumentIds.Tom, InstrumentIds.Crash }
+            new[] { InstrumentIds.HiHat, InstrumentIds.Tom, InstrumentIds.Crash, InstrumentIds.Floor, InstrumentIds.Ride }
         };
 
         public GameSession[] Players { get; }
@@ -149,7 +149,7 @@ namespace SymphonyVR.Core
 
         public void Toggle(string instrument, int step)
         {
-            if (step < 0 || step >= Steps || !InstrumentIds.Basic.Contains(instrument)) throw new ArgumentOutOfRangeException(nameof(step));
+            if (step < 0 || step >= Steps || !InstrumentIds.All.Contains(instrument)) throw new ArgumentOutOfRangeException(nameof(step));
             if (!Hits.Remove((instrument, step))) Hits.Add((instrument, step));
         }
 
@@ -196,7 +196,7 @@ namespace SymphonyVR.Core
             Mix(data, click, 0, 0.6f);
             if (drums)
             {
-                Dictionary<string, float[]> sounds = InstrumentIds.Basic.ToDictionary(id => id, SoundSynth.Drum);
+                Dictionary<string, float[]> sounds = InstrumentIds.All.ToDictionary(id => id, SoundSynth.Drum);
                 foreach (BeatmapNote n in map.Notes) Mix(data, sounds[n.Instrument], (int)(n.Time * Rate), (float)n.Velocity * 0.7f);
             }
             return SoundSynth.Normalize(data, 0.8f);
@@ -231,7 +231,7 @@ namespace SymphonyVR.Core
                 Dictionary<string, object> h = Json.Obj(item, "Удар");
                 int step = Json.Int(h, "step", -1);
                 string instrument = Json.Str(h, "instrument");
-                if (step >= 0 && step < s.Steps && InstrumentIds.Basic.Contains(instrument)) s.Hits.Add((instrument, step));
+                if (step >= 0 && step < s.Steps && InstrumentIds.All.Contains(instrument)) s.Hits.Add((instrument, step));
             }
             return s;
         }

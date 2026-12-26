@@ -16,6 +16,8 @@ namespace SymphonyVR.Core
                 case InstrumentIds.Kick: return Render(0.45, 1, (t, n) => Sweep(t, 48, 150, 28) * Math.Exp(-t * 9) + n * 0.25 * Math.Exp(-t * 220));
                 case InstrumentIds.Snare: return Render(0.32, 2, (t, n) => Sweep(t, 185, 60, 40) * 0.55 * Math.Exp(-t * 22) + n * 0.7 * Math.Exp(-t * 17));
                 case InstrumentIds.Tom: return Render(0.55, 3, (t, n) => Sweep(t, 98, 60, 16) * Math.Exp(-t * 7) + n * 0.12 * Math.Exp(-t * 90));
+                case InstrumentIds.Floor: return Render(0.8, 10, (t, n) => Sweep(t, 66, 48, 13) * Math.Exp(-t * 4.8) + n * 0.1 * Math.Exp(-t * 80));
+                case InstrumentIds.Ride: return HighPass(Render(1.6, 11, (t, n) => Metal(t * 0.83) * (0.55 * Math.Exp(-t * 16) + 0.3 * Math.Exp(-t * 2.6)) + n * 0.12 * Math.Exp(-t * 3) + Math.Sin(2 * Math.PI * 3120 * t) * 0.4 * Math.Exp(-t * 9)));
                 case InstrumentIds.HiHat: return HighPass(Render(0.14, 4, (t, n) => (n * 0.7 + Metal(t) * 0.4) * Math.Exp(-t * 38)));
                 case InstrumentIds.Crash: return HighPass(Render(1.8, 5, (t, n) => (n * 0.6 + Metal(t * 0.7) * 0.45) * Math.Exp(-t * 2.6)));
                 default: throw new ArgumentException("Нет звука для инструмента " + instrument);

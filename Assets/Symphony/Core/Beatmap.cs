@@ -6,9 +6,14 @@ namespace SymphonyVR.Core
 {
     public static class InstrumentIds
     {
-        public const string Kick = "kick", Snare = "snare", HiHat = "hihat", Tom = "tom", Crash = "crash";
-        /// <summary>Порядок совпадает с дорожками формата v1 и клавишами A, S, D, F, G.</summary>
+        public const string Kick = "kick", Snare = "snare", HiHat = "hihat", Tom = "tom", Crash = "crash", Floor = "floor", Ride = "ride";
+        /// <summary>Набор первых версий: порядок совпадает с дорожками формата v1.</summary>
         public static readonly IReadOnlyList<string> Basic = new[] { Kick, Snare, HiHat, Tom, Crash };
+        /// <summary>Вся установка. Порядок совпадает с клавишами A, S, D, F, G, H, J; новые инструменты добавляются в конец.</summary>
+        public static readonly IReadOnlyList<string> All = new[] { Kick, Snare, HiHat, Tom, Crash, Floor, Ride };
+
+        public static bool IsCymbal(string id) => id == HiHat || id == Crash || id == Ride;
+        public static int IndexOf(string id) { for (int i = 0; i < All.Count; i++) if (All[i] == id) return i; return -1; }
     }
 
     public sealed class BeatmapNote
@@ -36,7 +41,7 @@ namespace SymphonyVR.Core
         public int BeatsPerBar = 4;
         public int BeatUnit = 4;
         public string Difficulty = "normal";
-        public string InstrumentProfile = "basic5";
+        public string InstrumentProfile = "kit7";
         public double TimingOffset;
         public double PreviewStart;
         public double PreviewDuration = 10;
@@ -75,6 +80,7 @@ namespace SymphonyVR.Core
             catch (JsonFormatException ex) { throw new BeatmapException(new[] { ex.Message }); }
             List<string> problems = Validate(map);
             if (problems.Count > 0) throw new BeatmapException(problems);
+            map.InstrumentProfile = "kit7"; // старый набор входит в новый, поэтому карту можно дополнять
             return map;
         }
 
@@ -162,7 +168,7 @@ namespace SymphonyVR.Core
                 if (string.IsNullOrWhiteSpace(n.Id)) problems.Add(name + "нет id.");
                 else if (!ids.Add(n.Id)) problems.Add(name + "повтор id " + n.Id + ".");
                 if (string.IsNullOrWhiteSpace(n.Instrument)) problems.Add(name + "не указан инструмент.");
-                else if (map.InstrumentProfile == "basic5" && !InstrumentIds.Basic.Contains(n.Instrument))
+                else if ((map.InstrumentProfile == "basic5" ? InstrumentIds.Basic : InstrumentIds.All).Contains(n.Instrument) == false)
                     problems.Add(name + "неизвестный инструмент " + n.Instrument + ".");
                 if (!(n.Velocity > 0 && n.Velocity <= 1)) problems.Add(name + "velocity вне диапазона (0; 1].");
                 if (!Guard.IsFinite(n.Time) || n.Time < 0) { problems.Add(name + "неверное время."); continue; }

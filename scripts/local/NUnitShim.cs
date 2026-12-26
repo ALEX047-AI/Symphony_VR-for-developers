@@ -40,18 +40,20 @@ namespace NUnit.Framework
         public static int Run()
         {
             int passed = 0, failed = 0;
-            foreach (Type type in Assembly.GetExecutingAssembly().GetTypes().OrderBy(t => t.FullName))
-                foreach (MethodInfo m in type.GetMethods())
+            // Проверки независимы, поэтому выполняются на нескольких ядрах.
+            var methods = Assembly.GetExecutingAssembly().GetTypes().OrderBy(t => t.FullName).SelectMany(t => t.GetMethods().Select(m => (Type: t, Method: m))).ToList();
+            System.Threading.Tasks.Parallel.ForEach(methods, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 2) }, pair =>
                 {
+                    (Type type, MethodInfo m) = pair;
                     List<object[]> cases = m.GetCustomAttributes<TestCaseAttribute>().Select(a => a.Arguments).ToList();
                     if (m.GetCustomAttribute<TestAttribute>() != null) cases.Add(new object[0]);
                     foreach (object[] args in cases)
                     {
                         string name = type.Name + "." + m.Name + "(" + string.Join(", ", args) + ")";
-                        try { m.Invoke(Activator.CreateInstance(type), args); passed++; }
-                        catch (TargetInvocationException ex) { failed++; Console.WriteLine("ПРОВАЛ " + name + ": " + ex.InnerException); }
+                        try { m.Invoke(Activator.CreateInstance(type), args); System.Threading.Interlocked.Increment(ref passed); }
+                        catch (TargetInvocationException ex) { System.Threading.Interlocked.Increment(ref failed); Console.WriteLine("ПРОВАЛ " + name + ": " + ex.InnerException); }
                     }
-                }
+                });
             Console.WriteLine("Пройдено: " + passed + ", провалено: " + failed);
             return failed == 0 ? 0 : 1;
         }

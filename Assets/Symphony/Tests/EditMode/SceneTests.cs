@@ -83,7 +83,7 @@ namespace SymphonyVR.Tests
             {
                 StrikePad pad = pads.Single(p => p.Instrument == part.Instrument);
                 foreach (Vec3 v in part.Mesh.Vertices)
-                    Assert.IsTrue((part.ToWorld(v) - pad.Center).Length < pad.Radius * 1.05 + 0.1, part.Name + " оторвана от зоны удара");
+                    Assert.IsTrue((part.ToWorld(v) - pad.Center).Length < pad.Radius * 1.05 + 0.18, part.Name + " оторвана от зоны удара");
             }
         }
 

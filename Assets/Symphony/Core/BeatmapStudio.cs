@@ -187,7 +187,7 @@ namespace SymphonyVR.Core
                     count++;
                     if (Math.Abs(k - f) <= 6 && (rise[k] > rise[f] || (rise[k] == rise[f] && k < f))) peak = false;
                 }
-                if (peak && rise[f] > 0.7 && rise[f] > sensitivity * sum / count) result.Add(((double)f * hop / sampleRate, rise[f]));
+                if (peak && rise[f] > 0.95 && rise[f] > sensitivity * sum / count) result.Add(((double)f * hop / sampleRate, rise[f]));
             }
             return result;
         }

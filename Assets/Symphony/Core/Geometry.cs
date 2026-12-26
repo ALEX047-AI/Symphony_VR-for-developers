@@ -243,18 +243,20 @@ namespace SymphonyVR.Core
     /// <summary>Установка и сцена. Игрок находится в начале координат и смотрит вдоль +Z, метры.</summary>
     public static partial class StageModel
     {
-        public static List<StrikePad> Pads(bool leftHanded = false, double heightOffset = 0, double distance = 0)
+        public static List<StrikePad> Pads(bool leftHanded = false, double heightOffset = 0, double distance = 0, double scale = 1)
         {
             double m = leftHanded ? -1 : 1;
             StrikePad Pad(string id, double x, double y, double z, double tiltX, double tiltZ, double r) =>
-                new StrikePad(id, new Vec3(x * m, y + heightOffset, z + distance), new Vec3(tiltX * m, 1, tiltZ), r);
+                new StrikePad(id, new Vec3(x * m * scale, y + heightOffset, z * scale + distance), new Vec3(tiltX * m, 1, tiltZ), r * scale);
             return new List<StrikePad>
             {
                 Pad(InstrumentIds.Kick, 0.42, 0.66, 0.44, -0.12, -0.15, 0.17),
                 Pad(InstrumentIds.Snare, -0.22, 0.68, 0.42, 0.05, -0.12, 0.17),
                 Pad(InstrumentIds.HiHat, -0.58, 0.88, 0.47, 0.1, -0.05, 0.17),
                 Pad(InstrumentIds.Tom, 0.08, 0.82, 0.70, 0, -0.35, 0.16),
-                Pad(InstrumentIds.Crash, 0.56, 1.12, 0.86, -0.2, -0.35, 0.21)
+                Pad(InstrumentIds.Crash, -0.42, 1.12, 0.88, 0.15, -0.35, 0.21),
+                Pad(InstrumentIds.Floor, 0.83, 0.62, 0.42, -0.14, -0.08, 0.19),
+                Pad(InstrumentIds.Ride, 0.5, 1.02, 0.88, -0.12, -0.32, 0.23)
             };
         }
 

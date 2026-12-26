@@ -41,6 +41,22 @@ namespace SymphonyVR.Core
             return new Track(map, id, demo.RenderBacking, demo);
         }
 
+        /// <summary>Та же музыка с партией ударных: для прослушивания, показа урока и концерта без игры.</summary>
+        public Track WithDrums() => new Track(Map, AudioId + "+drums/" + Map.Notes.Count, () =>
+        {
+            float[] data = Render();
+            var result = new float[data.Length];
+            for (int i = 0; i < data.Length; i++) result[i] = data[i] * 0.8f;
+            Dictionary<string, float[]> sounds = InstrumentIds.All.ToDictionary(id => id, SoundSynth.Drum);
+            foreach (BeatmapNote n in Map.Notes)
+            {
+                float[] sound = sounds[n.Instrument];
+                int at = (int)((n.Time + Map.TimingOffset) * SoundSynth.SampleRate);
+                for (int i = Math.Max(0, -at); i < sound.Length && at + i < result.Length; i++) result[at + i] += sound[i] * (float)(0.2 + 0.4 * n.Velocity);
+            }
+            return SoundSynth.Normalize(result, 0.85f);
+        }, Demo);
+
         public int Bars => Math.Max(1, (int)Math.Round(Map.CreateTempoMap().TimeToBeat(Map.Duration) / Map.BeatsPerBar));
 
         /// <summary>Фрагмент из тактов [from; to), повторённый несколько раз. Перед каждым повтором — такт счёта.</summary>
@@ -104,6 +120,7 @@ namespace SymphonyVR.Core
             return loops.Values.Select(v => v.Points / v.Notes).ToList();
         }
 
+        private const double EasyDensity = 3.6; // нот в секунду на лёгкой сложности
         public static readonly string[] Difficulties = { "easy", "normal", "hard" };
 
         public static Beatmap Copy(Beatmap m) => new Beatmap
@@ -140,6 +157,7 @@ namespace SymphonyVR.Core
             m.TrackId += "-" + difficulty;
             TempoMap tempo = m.CreateTempoMap();
             double Fraction(double beat) => beat - Math.Floor(beat + 1e-4);
+            bool Keeps(BeatmapNote n) => n.Instrument == InstrumentIds.HiHat || n.Instrument == InstrumentIds.Ride; // тарелка, которая держит счёт
             bool OnBeat(double beat) => Math.Abs(Fraction(beat)) < 1e-3;
             if (to < from)
             {
@@ -149,9 +167,12 @@ namespace SymphonyVR.Core
                 m.Notes.RemoveAll(n =>
                 {
                     double beat = tempo.TimeToBeat(n.Time);
-                    if (!OnBeat(beat)) return n.Instrument == InstrumentIds.HiHat || from - to > 1 || Math.Abs(Fraction(beat) - 0.5) > 1e-3 || Doubled(n, beat);
-                    return n.Instrument == InstrumentIds.HiHat && from - to > 1 && (int)Math.Round(beat) % m.BeatsPerBar % 2 == 1;
+                    if (!OnBeat(beat)) return Keeps(n) || from - to > 1 || Math.Abs(Fraction(beat) - 0.5) > 1e-3 || Doubled(n, beat);
+                    return Keeps(n) && from - to > 1 && (int)Math.Round(beat) % m.BeatsPerBar % 2 == 1;
                 });
+                // В быстрой музыке для новичка счёт держит только каждая вторая доля.
+                if (to == 0 && m.Notes.Count > EasyDensity * m.Duration) m.Notes.RemoveAll(n => Keeps(n) && (int)Math.Round(tempo.TimeToBeat(n.Time)) % 2 == 1);
+                if (to == 0 && m.Notes.Count > EasyDensity * m.Duration) m.Notes.RemoveAll(n => n.Instrument == InstrumentIds.Kick && (int)Math.Round(tempo.TimeToBeat(n.Time)) % 2 == 1);
                 return m;
             }
             var taken = new HashSet<(string, long)>(m.Notes.Select(n => (n.Instrument, (long)Math.Round(n.Time * 10000))));
@@ -164,29 +185,39 @@ namespace SymphonyVR.Core
                 if (time < m.Duration && taken.Add((instrument, (long)Math.Round(time * 10000))))
                     m.Notes.Add(new BeatmapNote { Id = "a" + id++, Instrument = instrument, Time = time, Velocity = velocity });
             }
+            var rideBars = new HashSet<int>(source.Notes.Where(n => n.Instrument == InstrumentIds.Ride).Select(n => (int)Math.Floor(tempo.TimeToBeat(n.Time) / m.BeatsPerBar + 1e-4)));
             for (int bar = 1; bar < bars - 1; bar++)
                 for (int b = 0; b < m.BeatsPerBar; b++)
                 {
                     double beat = bar * m.BeatsPerBar + b;
-                    Add(beat, InstrumentIds.HiHat, 0.6);
-                    Add(beat + off, InstrumentIds.HiHat, 0.5);
+                    string cymbal = rideBars.Contains(bar) ? InstrumentIds.Ride : InstrumentIds.HiHat;
+                    Add(beat, cymbal, 0.6);
+                    Add(beat + off, cymbal, 0.5);
                     if (to == 2 && b == m.BeatsPerBar - 1) Add(beat + last, InstrumentIds.Snare, 0.4);
                     if (to == 2 && bar % 4 == 0 && b == m.BeatsPerBar - 1)
-                        for (int s = 0; s < (swing ? 3 : 4); s++) Add(beat + s / (swing ? 3.0 : 4.0), InstrumentIds.Tom, 0.7);
+                        for (int s = 0; s < (swing ? 3 : 4); s++) Add(beat + s / (swing ? 3.0 : 4.0), s < 2 ? InstrumentIds.Tom : InstrumentIds.Floor, 0.7);
                 }
             m.Notes = m.Notes.OrderBy(n => n.Time).ToList();
             return m;
         }
 
-        /// <summary>Карта из рисунка: по строке на инструмент в порядке InstrumentIds.Basic. Первый такт — счёт.</summary>
+        /// <summary>
+        /// Карта из рисунка: по строке на инструмент в порядке InstrumentIds.All. Первый такт — счёт.
+        /// Черта «|» разделяет такты строки: они чередуются по кругу.
+        /// </summary>
         public static Beatmap FromPattern(string id, double bpm, int beatsPerBar, int bars, string[] rows)
         {
             var map = new Beatmap { TrackId = id, Title = id, Bpm = bpm, BeatsPerBar = beatsPerBar, Duration = (bars + 1) * beatsPerBar * 60 / bpm };
             for (int bar = 1; bar <= bars; bar++)
-                for (int step = 0; step < rows.Max(r => r.Length); step++)
-                    for (int k = 0; k < rows.Length; k++)
-                        if (step < rows[k].Length && rows[k][step] != '.')
-                            map.Notes.Add(new BeatmapNote { Id = "n" + map.Notes.Count, Instrument = InstrumentIds.Basic[k], Velocity = rows[k][step] == 'X' ? 1 : 0.7, Time = (bar + (double)step / rows[k].Length) * beatsPerBar * 60 / bpm });
+                for (int k = 0; k < rows.Length; k++)
+                {
+                    string[] variants = rows[k].Split('|');
+                    string row = variants[(bar - 1) % variants.Length];
+                    for (int step = 0; step < row.Length; step++)
+                        if (row[step] != '.')
+                            map.Notes.Add(new BeatmapNote { Id = "n" + map.Notes.Count, Instrument = InstrumentIds.All[k], Velocity = row[step] == 'X' ? 1 : row[step] == 'o' ? 0.35 : 0.7, Time = (bar + (double)step / row.Length) * beatsPerBar * 60 / bpm });
+                }
+            map.Notes = map.Notes.OrderBy(n => n.Time).ToList();
             return map;
         }
     }
@@ -200,21 +231,41 @@ namespace SymphonyVR.Core
 
         public static bool Passed(SessionReport r) => r.Accuracy >= PassAccuracy && r.Perfect + r.Good > 0;
 
-        private static Lesson Make(string id, double bpm, int bars, params string[] rows)
+        /// <summary>Раздел школы: start, groove, fills, styles.</summary>
+        public string Chapter { get; private set; }
+
+        private static Lesson Make(string chapter, string id, double bpm, int bars, params string[] rows) => Make(chapter, id, bpm, 4, bars, rows);
+
+        private static Lesson Make(string chapter, string id, double bpm, int beats, int bars, string[] rows)
         {
-            Beatmap map = MapTools.FromPattern("lesson-" + id, bpm, 4, bars, rows);
-            return new Lesson { Id = id, Track = new Track(map, map.TrackId, () => LatencyCalibrator.ClickTrack(60 / bpm, (bars + 1) * 4)) };
+            Beatmap map = MapTools.FromPattern("lesson-" + id, bpm, beats, bars, rows);
+            return new Lesson { Id = id, Chapter = chapter, Track = new Track(map, map.TrackId, () => LatencyCalibrator.ClickTrack(60 / bpm, (bars + 1) * beats, beats)) };
         }
 
         public static IReadOnlyList<Lesson> All() => new[]
         {
-            Make("snare", 70, 4, "", "x.x.x.x."),
-            Make("tour", 70, 5, "x.......", "..x.....", "....x...", "......x.", ""),
-            Make("eighths", 75, 4, "", "", "xxxxxxxx"),
-            Make("backbeat", 80, 5, "x...x...", "..x...x."),
-            Make("together", 80, 5, "x...x...", "..x...x.", "x.x.x.x."),
-            Make("accents", 85, 5, "X...x...", "..X...X.", "xxxxxxxx"),
-            Make("fill", 85, 6, "X...x...........", "....X.......xx..", "x.x.x.x.x.......", "..........x.....", "..............X."),
+            Make("start", "snare", 70, 4, "", "x.x.x.x."),
+            Make("start", "tour", 70, 5, "x.......", "..x.....", "....x...", "......x.", ""),
+            Make("start", "around", 70, 5, "", "x.......", "", "..x.....", "", "....x...", "......x."),
+            Make("start", "rests", 72, 6, "", "x.x.x.x.|x...x...|x.x...x.|x.....x."),
+            Make("start", "eighths", 75, 4, "", "", "xxxxxxxx"),
+            Make("groove", "backbeat", 80, 5, "x...x...", "..x...x."),
+            Make("groove", "together", 80, 5, "x...x...", "..x...x.", "x.x.x.x."),
+            Make("groove", "accents", 85, 5, "X...x...", "..X...X.", "xxxxxxxx"),
+            Make("groove", "kick", 82, 8, "X...x...|X..xx...|X...xx..|X..xx..x", "..x...x.", "x.x.x.x."),
+            Make("groove", "offbeat", 92, 6, "x.x.x.x.", "..x...x.", ".x.x.x.x"),
+            Make("groove", "ride", 88, 6, "X...x...", "..X...X.", "", "", "X.......|........", "", "xxxxxxxx"),
+            Make("groove", "sixteenths", 68, 5, "X.......x.......", "....X.......X...", "xxxxxxxxxxxxxxxx"),
+            Make("fills", "fill", 85, 6, "X...x...........", "....X.......xx..", "x.x.x.x.x.......", "..........x.....", "..............X."),
+            Make("fills", "toms", 78, 6, "x.......x.......", "xx..............", "", "....xx..........|....xxxx........", "", "........xx......|........xxxx....", "............x..."),
+            Make("fills", "ghost", 76, 6, "X.......x.......", "....X..o.o..X..o", "x.x.x.x.x.x.x.x."),
+            Make("fills", "phrase", 88, 8, "X...x...|X...x...|X...x...|X.......", "..X...X.|..X...X.|..X...X.|..X.xx..", "x.x.x.x.|x.x.x.x.|x.x.x.x.|x.x.....", "|||......x.", "X.......|||", "|||.......x"),
+            Make("styles", "waltz", 96, 3, 6, new[] { "X.....", "..x.x.", "x.x.x." }),
+            Make("styles", "swing", 104, 6, "x...........", "...x.....x..", "", "", "", "", "x..x.xx..x.x"),
+            Make("styles", "shuffle", 88, 6, "X.....x.....", "...X.....X..", "x.xx.xx.xx.x"),
+            Make("styles", "disco", 112, 6, "X...X...X...X...", "....x.......x...", "..x...x...x...x."),
+            Make("styles", "bossa", 104, 6, "x..xx..x", "x..x..x.|..x..x..", "xxxxxxxx"),
+            Make("styles", "exam", 92, 12, "X...x...|X..xx...|X...x...|X.......", "..X...X.|..X...X.|..X...X.|..X.xx..", "xxxxxxxx|xxxxxxxx|xxxxxxxx|xxxx....|||||||", "|||......x.|||||||", "X.......|||||||", "|||.......x|||||||", "||||xxxxxxxx|xxxxxxxx|xxxxxxxx|xxxx...."),
         };
     }
 
@@ -438,7 +489,7 @@ namespace SymphonyVR.Core
             double beat = 60 / bpm;
             int beats = (int)Math.Ceiling((Length + 1) / beat);
             float[] data = clicks ? LatencyCalibrator.ClickTrack(beat, beats) : new float[(int)(beats * beat * SoundSynth.SampleRate)];
-            var drums = InstrumentIds.Basic.ToDictionary(id => id, SoundSynth.Drum);
+            var drums = InstrumentIds.All.ToDictionary(id => id, SoundSynth.Drum);
             foreach (GameAction a in Actions)
             {
                 float[] drum = drums[a.Instrument];

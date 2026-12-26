@@ -10,7 +10,8 @@ namespace SymphonyVR.Core
     /// </summary>
     public static class Composer
     {
-        public static readonly string[] Styles = { "synthwave", "rock", "jazz", "orchestral" };
+        public static readonly string[] Styles = { "synthwave", "rock", "jazz", "orchestral", "latin", "funk", "lofi" };
+        private static readonly BackingStyle[] Backings = { BackingStyle.Synth, BackingStyle.Rock, BackingStyle.Jazz, BackingStyle.Orchestra, BackingStyle.Latin, BackingStyle.Funk, BackingStyle.Lofi };
         public const int MaxNumber = 99999;
         private const int Section = 8;
 
@@ -38,15 +39,15 @@ namespace SymphonyVR.Core
 
             bool jazz = kind == 2, orchestra = kind == 3;
             int beats = orchestra ? 3 : 4, steps = jazz || orchestra ? 12 : 16;
-            double bpm = kind == 0 ? 96 + Pick(17) * 2 : kind == 1 ? 112 + Pick(20) * 2 : jazz ? 108 + Pick(18) * 2 : 68 + Pick(13) * 2;
+            double bpm = kind == 0 ? 96 + Pick(17) * 2 : kind == 1 ? 112 + Pick(20) * 2 : jazz ? 108 + Pick(18) * 2 : kind == 3 ? 68 + Pick(13) * 2 : kind == 4 ? 108 + Pick(14) * 2 : kind == 5 ? 92 + Pick(12) * 2 : 80 + Pick(8) * 2;
             bool minor = !jazz && random.Next() < (orchestra ? 0.35 : 0.75);
             int tonic = 36 + Pick(9);
 
             int[][] pool = jazz ? JazzProgressions : minor ? MinorProgressions : MajorProgressions;
             int[] verse = Any(pool), chorus = Any(pool);
             int Low(int degree) { int note = tonic + degree; return note > tonic + 7 ? note - 12 : note; }
-            // Форма: куплет, припев, куплет, припев по восемь тактов и заключительный такт.
-            int sections = orchestra ? 3 : 4, bars = 1 + sections * Section;
+            // Форма: куплет, припев, куплет, припев по восемь тактов (в медленных стилях три раздела) и заключительный такт.
+            int sections = orchestra || kind == 6 ? 3 : 4, bars = 1 + sections * Section;
             bool IsChorus(int bar) => (bar - 1) / Section % 2 == 1;
             var chords = new int[bars + 1];
             for (int bar = 0; bar < chords.Length; bar++) chords[bar] = bar == 0 || bar >= bars ? tonic : Low((IsChorus(bar) ? chorus : verse)[(bar - 1) % 4]);
@@ -59,6 +60,8 @@ namespace SymphonyVR.Core
                 int place = bar == 0 ? 0 : (bar - 1) % Section;
                 if (place == 3 || place == 7) Fill(patterns[bar], steps, place == 7, jazz, random);
                 if (bar > 1 && place == 0) patterns[bar][4] = "X" + new string('.', steps - 1);
+                // Припевы держит райд: слышно, что раздел сменился.
+                if (bar > 0 && IsChorus(bar) && kind != 3) { patterns[bar][6] = patterns[bar][2]; patterns[bar][2] = ""; }
             }
 
             var melody = new List<(double, double, int)>();
@@ -78,7 +81,7 @@ namespace SymphonyVR.Core
 
             string title = Title(random);
             return DemoSong.Build(IdOf(style, number), title, orchestra ? "easy" : "normal", bpm, beats, null, chords, minor, kind == 0 ? Any(1, 2, 2, 4) : 1, bars, patterns, style,
-                kind == 1 ? BackingStyle.Rock : jazz ? BackingStyle.Jazz : orchestra ? BackingStyle.Orchestra : BackingStyle.Synth, tonic, melody.ToArray());
+                Backings[kind], tonic, melody.ToArray());
         }
 
         /// <summary>Композиция дня: одинакова у всех игроков и не требует сети.</summary>
@@ -95,15 +98,21 @@ namespace SymphonyVR.Core
             {
                 case 0:
                     return new[] { chorus ? Any("X...x...X...x...", "X...x..xX...x...") : Any("X.......x.......", "X.....x.x.......", "X..x....x.......", "X.......x.x....."),
-                        "....X.......X...", chorus ? "..x...x...x...x." : Any("x.x.x.x.x.x.x.x.", "x...x...x...x..."), "", "" };
+                        "....X.......X...", chorus ? "..x...x...x...x." : Any("x.x.x.x.x.x.x.x.", "x...x...x...x..."), "", "", "", "" };
                 case 1:
                     return new[] { Any("X.......X.x.....", "X.x.....X.......", "X.x.....X.x.....", "X.....x.X......."),
-                        chorus ? Any("....X.......X...", "....X..x....X...") : "....X.......X...", chorus ? "x.x.x.x.x.x.x.x." : "x...x...x...x...", "", "" };
+                        chorus ? Any("....X.......X...", "....X..x....X...") : "....X.......X...", chorus ? "x.x.x.x.x.x.x.x." : "x...x...x...x...", "", "", "", "" };
                 case 2:
-                    return new[] { chorus ? "x.....x....." : Any("x...........", "x.......x..."), Any("........x...", "..x.........", ".....x......", "...........x"), "x..x.xx..x.x", "", "" };
+                    return new[] { chorus ? "x.....x....." : Any("x...........", "x.......x..."), Any("........x...", "..x.........", ".....x......", "...........x"), "x..x.xx..x.x", "", "", "", "" };
+                case 4:
+                    return new[] { Any("x.....x.x.....x.", "x.....x.x.......", "X.....x.X.....x."), chorus ? "x..x..x...x..x.." : Any("...x..x...x.x...", "x..x..x...x..x.."), "x.x.x.x.x.x.x.x.", "", "", "", "" };
+                case 5:
+                    return new[] { Any("X..x..x...x.....", "X.x...x...x..x..", "X..x....x.x....."), Any("....X..x.x..X...", "....X.......X..x", "....X..x....X..."), "x.x.x.x.x.x.x.x.", "", "", "", "" };
+                case 6:
+                    return new[] { Any("X.......x.x.....", "X......x..x.....", "X.......x......."), "....x.......x...", chorus ? "x.x.x.x.x.x.x.x." : "x...x...x...x...", "", "", "", "" };
                 default:
-                    return chorus ? new[] { "X.......x...", Any("....x.......", "....x...x..."), "", Any("........x.x.", ""), "" }
-                        : new[] { "X...........", "", "", Any("....x...x...", "........x...", "....x...x.x."), "" };
+                    return chorus ? new[] { "X.......x...", Any("....x.......", "....x...x..."), "", Any("........x.x.", ""), "", "", "x...x...x..." }
+                        : new[] { "X...........", "", "", Any("....x...x...", "........x...", "....x...x.x."), "", "", "" };
             }
         }
 
@@ -112,7 +121,7 @@ namespace SymphonyVR.Core
         {
             int beat = jazz ? 3 : 4, from = steps - beat * (big ? 2 : 1);
             for (int i = 0; i < rows.Length; i++) if (rows[i].Length > 0) rows[i] = rows[i].Substring(0, from) + new string('.', steps - from);
-            var snare = new char[steps]; var tom = new char[steps];
+            var snare = new char[steps]; var tom = new char[steps]; char[] floor = new string('.', steps).ToCharArray();
             string old = rows[1].PadRight(steps, '.'), low = rows[3].PadRight(steps, '.');
             for (int i = 0; i < steps; i++) { snare[i] = old[i]; tom[i] = low[i]; }
             bool startsOnSnare = random.Next() < 0.6;
@@ -121,9 +130,10 @@ namespace SymphonyVR.Core
             {
                 if (jazz && (i - from) % 3 == 1) continue;
                 bool firstHalf = i - from < (steps - from) / 2;
-                (firstHalf == startsOnSnare ? snare : tom)[i] = i == from ? 'X' : 'x';
+                // Большая сбивка идёт вниз: малый, том, напольный том.
+                (big && i - from >= (steps - from) * 3 / 4 ? floor : firstHalf == startsOnSnare ? snare : tom)[i] = i == from ? 'X' : 'x';
             }
-            rows[1] = new string(snare); rows[3] = new string(tom);
+            rows[1] = new string(snare); rows[3] = new string(tom); rows[5] = new string(floor);
         }
 
         /// <summary>Тема на два такта: ритм из готовых фигур, высота — плавный ход по пентатонике.</summary>
@@ -163,7 +173,7 @@ namespace SymphonyVR.Core
     {
         public const int Levels = 5, Rounds = 8, Beats = 4;
         public Beatmap Map { get; private set; }
-        /// <summary>Удары программы. Их вспышки на барабанах подсказывают инструмент.</summary>
+        /// <summary>Удары программы. Они только звучат: на сцене их не видно.</summary>
         public List<BeatmapNote> Calls { get; } = new List<BeatmapNote>();
 
         public static EchoGame Create(int level, ulong seed)
@@ -179,8 +189,8 @@ namespace SymphonyVR.Core
                     AudioSource = "Music/echo.wav", Bpm = bpm, BeatsPerBar = Beats, Difficulty = MapTools.Difficulties[Math.Min(2, level / 2)], Duration = (1 + Rounds * 2) * Beats * beat
                 }
             };
-            string[] voices = { InstrumentIds.Snare, InstrumentIds.Kick, InstrumentIds.Tom, InstrumentIds.HiHat, InstrumentIds.Crash };
-            int known = Math.Min(voices.Length, level + 1);
+            string[] voices = { InstrumentIds.Snare, InstrumentIds.Kick, InstrumentIds.Tom, InstrumentIds.HiHat, InstrumentIds.Crash, InstrumentIds.Floor, InstrumentIds.Ride };
+            int known = level == Levels ? voices.Length : level + 1;
             for (int round = 0; round < Rounds; round++)
             {
                 // Внутри игры рисунок тоже постепенно удлиняется.
@@ -218,7 +228,7 @@ namespace SymphonyVR.Core
                 for (int i = 0; i < sound.Length && at + i < data.Length; i++) data[at + i] += sound[i] * gain;
             }
             Mix(LatencyCalibrator.ClickTrack(60 / Map.Bpm, (1 + Rounds * 2) * Beats, Beats), 0, 0.35f);
-            Dictionary<string, float[]> sounds = InstrumentIds.Basic.ToDictionary(id => id, SoundSynth.Drum);
+            Dictionary<string, float[]> sounds = InstrumentIds.All.ToDictionary(id => id, SoundSynth.Drum);
             foreach (BeatmapNote n in Calls) Mix(sounds[n.Instrument], n.Time, 0.8f);
             return SoundSynth.Normalize(data, 0.8f);
         }

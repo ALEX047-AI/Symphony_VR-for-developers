@@ -46,7 +46,7 @@ namespace SymphonyVR.Cli
                 Wav(Path.Combine(root, song.Map.AudioSource), song.RenderBacking());
                 Console.WriteLine($"{song.Map.TrackId}: {song.Map.Notes.Count} нот, {song.Map.Duration:F1} с");
             }
-            foreach (string id in InstrumentIds.Basic) Wav(Path.Combine(root, "Drums", id + ".wav"), SoundSynth.Drum(id));
+            foreach (string id in InstrumentIds.All) Wav(Path.Combine(root, "Drums", id + ".wav"), SoundSynth.Drum(id));
             return 0;
         }
 
@@ -55,13 +55,14 @@ namespace SymphonyVR.Cli
         {
             Directory.CreateDirectory(root);
             var vectors = new List<object>();
-            foreach (DemoSong song in DemoSong.CreateAll())
+            string[] chosen = { "first-step", "turkish-march", "ode-to-joy", "mountain-king", "korobeiniki", "kalinka", "neon-avenue", "granite-reef", "midnight-swing", "salty-breeze", "rain-window", "no-brakes" };
+            foreach (DemoSong song in DemoSong.CreateAll().Where(s => chosen.Contains(s.Map.TrackId)))
             {
                 var levels = new Dictionary<string, object>();
                 foreach (string difficulty in MapTools.Difficulties)
                 {
                     Beatmap map = MapTools.Arrange(song.Map, difficulty);
-                    levels[difficulty] = map.Notes.SelectMany(n => new object[] { Math.Round(n.Time, 5), InstrumentIds.Basic.ToList().IndexOf(n.Instrument), Math.Round(n.Velocity, 2) }).ToList();
+                    levels[difficulty] = map.Notes.SelectMany(n => new object[] { Math.Round(n.Time, 5), InstrumentIds.IndexOf(n.Instrument), Math.Round(n.Velocity, 2) }).ToList();
                     vectors.Add(Vector(map, song.Map.TrackId, difficulty));
                 }
                 File.WriteAllText(Path.Combine(root, song.Map.TrackId + ".json"), Json.Write(new Dictionary<string, object>
@@ -73,9 +74,9 @@ namespace SymphonyVR.Cli
                 File.WriteAllBytes(Path.Combine(root, song.Map.TrackId + ".rgba"), CoverArt.Cover(song.Map, 384));
             }
             File.WriteAllBytes(Path.Combine(root, "mark.rgba"), CoverArt.Mark(384));
-            foreach (string id in InstrumentIds.Basic) Wav(Path.Combine(root, "drum-" + id + ".wav"), SoundSynth.Drum(id));
+            foreach (string id in InstrumentIds.All) Wav(Path.Combine(root, "drum-" + id + ".wav"), SoundSynth.Drum(id));
             File.WriteAllText(Path.Combine(root, "vectors.json"), Json.Write(vectors));
-            Console.WriteLine($"Композиций: {DemoSong.CreateAll().Count}, эталонных прогонов: {vectors.Count}");
+            Console.WriteLine($"Композиций: {chosen.Length}, эталонных прогонов: {vectors.Count}");
             return 0;
         }
 
@@ -88,11 +89,11 @@ namespace SymphonyVR.Cli
             foreach (BeatmapNote n in map.Notes)
             {
                 if (random.Next() < 0.12) continue;
-                hits.Add((Math.Round(n.Time + (random.Next() - 0.5) * 0.3, 5), InstrumentIds.Basic.ToList().IndexOf(n.Instrument)));
-                if (random.Next() < 0.05) hits.Add((Math.Round(n.Time + random.Next(), 5), (int)(random.Next() * 5)));
+                hits.Add((Math.Round(n.Time + (random.Next() - 0.5) * 0.3, 5), InstrumentIds.IndexOf(n.Instrument)));
+                if (random.Next() < 0.05) hits.Add((Math.Round(n.Time + random.Next(), 5), (int)(random.Next() * InstrumentIds.All.Count)));
             }
             hits = hits.OrderBy(h => h.Time).ToList();
-            foreach ((double time, int drum) in hits) engine.Hit(InstrumentIds.Basic[drum], time);
+            foreach ((double time, int drum) in hits) engine.Hit(InstrumentIds.All[drum], time);
             engine.Finish();
             SessionReport r = SessionReport.From(engine);
             return new Dictionary<string, object>

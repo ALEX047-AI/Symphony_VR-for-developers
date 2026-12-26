@@ -36,6 +36,15 @@ namespace SymphonyVR.Core
         /// <summary>Ракурс на компьютере: player, top или stage.</summary>
         public string CameraView = "player";
         public bool LowQuality;
+        /// <summary>Громкость музыки меню и зрителей; ноль выключает.</summary>
+        public double MenuVolume = 0.35, CrowdVolume = 0.8;
+        /// <summary>Размер установки, приближение и высота камеры на компьютере, яркость дорожек нот.</summary>
+        public double KitScale = 1, CameraDistance, CameraHeight, LaneLight = 1;
+        /// <summary>Надписи «Отлично» и «Мимо»; пауза, когда окно теряет фокус.</summary>
+        public bool Judgements = true, PauseOnFocusLoss = true;
+        /// <summary>Наибольшая частота кадров: 0 — как у экрана.</summary>
+        public int FrameLimit;
+        public static readonly int[] FrameLimits = { 0, 30, 60, 120 };
         /// <summary>Буквы клавиш на барабанах, только на компьютере.</summary>
         public bool KeyHints = true;
         public static readonly string[] CameraViews = { "player", "top", "stage" };
@@ -90,7 +99,8 @@ namespace SymphonyVR.Core
         {
             ["profileVersion"] = CurrentVersion, ["language"] = Language, ["musicVolume"] = MusicVolume, ["drumVolume"] = DrumVolume,
             ["latencyMs"] = LatencyMs, ["masterVolume"] = MasterVolume, ["clickVolume"] = ClickVolume, ["visualOffsetMs"] = VisualOffsetMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
-            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["keyHints"] = KeyHints, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(),
+            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["keyHints"] = KeyHints, ["menuVolume"] = MenuVolume, ["crowdVolume"] = CrowdVolume, ["kitScale"] = KitScale, ["cameraDistance"] = CameraDistance, ["cameraHeight"] = CameraHeight, ["laneLight"] = LaneLight,
+            ["judgements"] = Judgements, ["pauseOnFocusLoss"] = PauseOnFocusLoss, ["frameLimit"] = FrameLimit, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(),
             ["favorites"] = List(Favorites), ["lessons"] = List(Lessons), ["challenges"] = List(Challenges), ["achievements"] = List(Achievements),
             ["history"] = History.Select(h => (object)new Dictionary<string, object>
                 { ["trackId"] = h.TrackId, ["score"] = h.Score, ["accuracy"] = h.Accuracy, ["meanErrorMs"] = h.MeanErrorMs, ["stdDevMs"] = h.StdDevMs, ["weak"] = h.Weak, ["date"] = h.Date }).ToList(),
@@ -113,6 +123,9 @@ namespace SymphonyVR.Core
                 LeftHanded = Json.Bool(o, "leftHanded", false), ReducedEffects = Json.Bool(o, "reducedEffects", false),
                 Seated = Json.Bool(o, "seated", false), HeightOffset = Clamp(Json.Num(o, "heightOffset", 0), -0.6, 0.6),
                 Venue = StageModel.Venues.Contains(Json.Str(o, "venue", "arena")) ? Json.Str(o, "venue", "arena") : "arena", LowDetail = Json.Bool(o, "lowDetail", false), KeyHints = Json.Bool(o, "keyHints", true), BestConcert = Json.Int(o, "bestConcert", 0),
+                MenuVolume = Clamp(Json.Num(o, "menuVolume", 0.35), 0, 1), CrowdVolume = Clamp(Json.Num(o, "crowdVolume", 0.8), 0, 1), KitScale = Clamp(Json.Num(o, "kitScale", 1), 0.8, 1.2),
+                CameraDistance = Clamp(Json.Num(o, "cameraDistance", 0), -0.4, 0.8), CameraHeight = Clamp(Json.Num(o, "cameraHeight", 0), -0.3, 0.5), LaneLight = Clamp(Json.Num(o, "laneLight", 1), 0.25, 1.5),
+                Judgements = Json.Bool(o, "judgements", true), PauseOnFocusLoss = Json.Bool(o, "pauseOnFocusLoss", true), FrameLimit = FrameLimits.Contains(Json.Int(o, "frameLimit", 0)) ? Json.Int(o, "frameLimit", 0) : 0,
                 Favorites = Set(o, "favorites"), Lessons = Set(o, "lessons"), Challenges = Set(o, "challenges"), Achievements = Set(o, "achievements")
             };
             ConcertPlan concert = ConcertPlan.Parse(Json.Arr(o, "concert"));

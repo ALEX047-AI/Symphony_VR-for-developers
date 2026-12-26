@@ -13,10 +13,10 @@ namespace SymphonyVR.Core
             foreach (char c in map.TrackId) hash = (hash ^ c) * 16777619;
             double hue = hash * 273616753u / 4294967296.0; // множитель подобран так, чтобы шесть встроенных обложек различались цветом
             const int Sectors = 96;
-            var density = new double[InstrumentIds.Basic.Count, Sectors];
+            var density = new double[InstrumentIds.All.Count, Sectors];
             foreach (BeatmapNote n in map.Notes)
             {
-                int row = InstrumentIds.Basic.ToList().IndexOf(n.Instrument), at = Math.Min(Sectors - 1, (int)(n.Time / map.Duration * Sectors));
+                int row = InstrumentIds.All.ToList().IndexOf(n.Instrument), at = Math.Min(Sectors - 1, (int)(n.Time / map.Duration * Sectors));
                 if (row >= 0) density[row, at] = Math.Min(1, density[row, at] + 0.34);
             }
             return Paint(size, (x, y) =>

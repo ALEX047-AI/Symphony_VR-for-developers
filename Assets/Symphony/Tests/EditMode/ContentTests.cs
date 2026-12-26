@@ -165,7 +165,7 @@ namespace SymphonyVR.Tests
         [Test]
         public void Drums_AreAudibleBoundedAndReproducible()
         {
-            foreach (string id in InstrumentIds.Basic)
+            foreach (string id in InstrumentIds.All)
             {
                 float[] a = SoundSynth.Drum(id), b = SoundSynth.Drum(id);
                 Assert.IsTrue(a.SequenceEqual(b));
