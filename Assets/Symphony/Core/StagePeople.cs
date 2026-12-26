@@ -119,7 +119,7 @@ namespace SymphonyVR.Core
         public static List<List<ModelPart>> Crowd(string venue)
         {
             var groups = new List<List<ModelPart>>();
-            if (venue == "studio") return groups;
+            if (venue == "studio" || venue == RecordRoom) return groups;
             for (int g = 0; g < 4; g++) groups.Add(new List<ModelPart>());
             var random = new SeededRandom(11);
             bool hall = venue == "hall";
@@ -154,6 +154,7 @@ namespace SymphonyVR.Core
                 Part("podium", Finish.Wood, body.Feet, MeshData.Smooth(new[,] { { 0.47, -0.2 }, { 0.47, -0.03 }, { 0.465, -0.012 }, { 0.45, -0.002 }, { 0.43, 0 }, { 0, 0 } }, 48)),
                 Part("podium-trim", Finish.Gold, body.Feet, MeshData.Lathe(new[,] { { 0.472, -0.09 }, { 0.478, -0.085 }, { 0.478, -0.07 }, { 0.472, -0.065 } }, 48))
             };
+            AddMusicStand(parts, Spot(-1.5, DeckHeight, 2.82, Math.PI - 0.35));
             AddPerson(parts, "conductor", body, look, Pose.Rest, 20, false);
             // Сорочка, галстук-бабочка и фалды фрака.
             parts.Add(Part("conductor-shirt", Finish.Cloth, body.At(0, 0.71, 0.045), MeshData.Sphere(1, 16, 8).Scaled(h * 0.032, h * 0.1, h * 0.024).Turned(body.Turn), null, new Vec3(0.85, 0.85, 0.83)));
@@ -188,38 +189,17 @@ namespace SymphonyVR.Core
             parts.Add(Tube(name + "-nose", Finish.Cloth, body.At(0, 0.927, 0.0605), body.At(0, 0.912, 0.0665), 0.0055, 0.0095, 8, look.Skin));
         }
 
-        /// <summary>Басист и клавишник: те же партии слышны в аккомпанементе. Детали с именем arm-move качаются отдельно.</summary>
+        /// <summary>Басист, клавишник и гитарист: их партии слышны в аккомпанементе. Детали с именем arm-move качаются отдельно.</summary>
         public static List<List<ModelPart>> Musicians()
         {
-            var bass = new List<ModelPart>();
             var body = new Body { Feet = new Vec3(1.55, -0.2, 3.6), Height = 1.82, Turn = 0.25 };
             var look = new Look { Skin = SkinTones[2], Hair = HairTones[0], Top = new Vec3(0.3, 0.06, 0.09), Bottom = new Vec3(0.06, 0.08, 0.15) };
-            AddPerson(bass, "bassist", body, look, Pose.Rest, 20, false);
-            AddFace(bass, "bassist", body, look, true);
-            Vec3 hip = body.At(0.02, 0.545, 0.1), neck = new Vec3(0.86, 0.5, 0.06), front = new Vec3(0, 0, -1);
-            var red = new Vec3(1.5, 0.45, 0.25);
-            MeshData Plate(double r) => MeshData.Smooth(new[,] { { 0, -0.022 }, { r * 0.9, -0.022 }, { r, -0.014 }, { r, 0.014 }, { r * 0.9, 0.022 }, { 0, 0.022 } }, 36);
-            bass.Add(Part("bass-body", Finish.Wood, hip + neck * -0.05, Plate(0.17), front, red));
-            bass.Add(Part("bass-body", Finish.Wood, hip + neck * 0.15, Plate(0.125), front, red));
-            foreach (double turn in new[] { -1.0, 1.0 }) // рожки корпуса
-                bass.Add(Tube("bass-horn", Finish.Wood, hip + neck * 0.2 + new Vec3(-0.05, 0.085, 0) * turn, hip + neck * 0.31 + new Vec3(-0.052, 0.09, 0) * turn, 0.021, 0.013, 12, red));
-            Vec3 surface = new Vec3(0, 0, -0.03);
-            bass.Add(Part("bass-neck", Finish.Wood, hip + neck * 0.62 + surface, MeshData.Bevel(0.045, 0.78, 0.02, 0.005), neck));
-            bass.Add(Part("bass-board", Finish.Rubber, hip + neck * 0.57 + surface + new Vec3(0, 0, -0.013), MeshData.Bevel(0.043, 0.88, 0.008, 0.002), neck));
-            bass.Add(Part("bass-head", Finish.Wood, hip + neck * 1.08 + surface, MeshData.Bevel(0.085, 0.17, 0.022, 0.006), neck, red));
-            bass.Add(Part("bass-plate", Finish.Skin, hip + neck * 0.06 + surface, MeshData.Bevel(0.13, 0.17, 0.006, 0.002), neck, new Vec3(0.9, 0.9, 0.85)));
-            bass.Add(Part("bass-pickup", Finish.Rubber, hip + neck * 0.05 + surface * 1.2, MeshData.Bevel(0.09, 0.03, 0.012, 0.003), neck));
-            bass.Add(Part("bass-bridge", Finish.Metal, hip + neck * -0.12 + surface * 1.15, MeshData.Bevel(0.08, 0.045, 0.014, 0.004), neck));
-            Vec3 across = ModelPart.Cross(neck.Normalized(), front).Normalized();
-            for (int i = 0; i < 4; i++)
-            {
-                Vec3 side = across * ((i - 1.5) * 0.0095);
-                bass.Add(Tube("bass-string", Finish.Metal, hip + neck * -0.12 + side + surface * 1.65, hip + neck * 1.0 + side + surface * 1.65, 0.0013, 0.0013, 6));
-                bass.Add(Tube("bass-key", Finish.Metal, hip + neck * (1.03 + i * 0.035) + across * 0.045 + surface, hip + neck * (1.03 + i * 0.035) + across * 0.07 + surface, 0.0055, 0.009, 8));
-            }
-            bass.Add(Tube("bass-strap", Finish.Rubber, hip + neck * 0.31 + new Vec3(-0.05, 0.1, 0), body.At(-0.06, 0.82, 0.02), 0.014, 0.014, 8));
-            AddReach(bass, "arm-neck", body, 1, hip + neck * 0.78 + new Vec3(0, -0.035, -0.02), look);
-            AddReach(bass, "arm-move", body, -1, hip + neck * 0.0 + new Vec3(0, 0.05, -0.065), look);
+            List<ModelPart> bass = Guitarist("bass", body, look, true, 4, new Vec3(1.5, 0.45, 0.25));
+            body = new Body { Feet = new Vec3(-2.62, -0.2, 2.95), Height = 1.76, Turn = -0.42 };
+            look = new Look { Skin = SkinTones[1], Hair = HairTones[1], Top = new Vec3(0.05, 0.16, 0.2), Bottom = new Vec3(0.04, 0.04, 0.06), LongHair = true };
+            List<ModelPart> guitar = Guitarist("guitar", body, look, false, 6, new Vec3(0.3, 0.95, 1.6));
+            AddMic(guitar, body.At(-0.28, 0, 0.3), body.At(0, 0.885, 0.13));
+            AddMonitor(guitar, Spot(-2.05, DeckHeight, 2.2, -0.42 + Math.PI));
 
             var keys = new List<ModelPart>();
             body = new Body { Feet = new Vec3(2.75, -0.2, 2.75), Height = 1.72, Turn = 0.55 };
@@ -255,7 +235,39 @@ namespace SymphonyVR.Core
             keys.Add(Tube("keyboard-stand", Finish.Metal, body.At(-0.29, 0.25, 0.2), body.At(0.29, 0.25, 0.2), 0.012, 0.012, 10));
             AddReach(keys, "arm-left", body, -1, body.At(-0.13, 0.6, 0.17), look);
             AddReach(keys, "arm-move", body, 1, body.At(0.13, 0.6, 0.17), look);
-            return new List<List<ModelPart>> { bass, keys };
+            return new List<List<ModelPart>> { bass, keys, guitar };
+        }
+
+        /// <summary>Музыкант с электрогитарой или бас-гитарой: отличаются числом струн, цветом и внешностью.</summary>
+        private static List<ModelPart> Guitarist(string name, Body body, Look look, bool glasses, int strings, Vec3 tone)
+        {
+            var parts = new List<ModelPart>();
+            AddPerson(parts, name + "ist", body, look, Pose.Rest, 20, false);
+            AddFace(parts, name + "ist", body, look, glasses);
+            Vec3 hip = body.At(0.02, 0.545, 0.1), neck = new Vec3(0.86, 0.5, 0.06), front = new Vec3(0, 0, -1);
+            MeshData Plate(double r) => MeshData.Smooth(new[,] { { 0, -0.022 }, { r * 0.9, -0.022 }, { r, -0.014 }, { r, 0.014 }, { r * 0.9, 0.022 }, { 0, 0.022 } }, 36);
+            parts.Add(Part(name + "-body", Finish.Wood, hip + neck * -0.05, Plate(0.17), front, tone));
+            parts.Add(Part(name + "-body", Finish.Wood, hip + neck * 0.15, Plate(0.125), front, tone));
+            foreach (double turn in new[] { -1.0, 1.0 }) // рожки корпуса
+                parts.Add(Tube(name + "-horn", Finish.Wood, hip + neck * 0.2 + new Vec3(-0.05, 0.085, 0) * turn, hip + neck * 0.31 + new Vec3(-0.052, 0.09, 0) * turn, 0.021, 0.013, 12, tone));
+            Vec3 surface = new Vec3(0, 0, -0.03);
+            parts.Add(Part(name + "-neck", Finish.Wood, hip + neck * 0.62 + surface, MeshData.Bevel(0.045, 0.78, 0.02, 0.005), neck));
+            parts.Add(Part(name + "-board", Finish.Rubber, hip + neck * 0.57 + surface + new Vec3(0, 0, -0.013), MeshData.Bevel(0.043, 0.88, 0.008, 0.002), neck));
+            parts.Add(Part(name + "-head", Finish.Wood, hip + neck * 1.08 + surface, MeshData.Bevel(0.085, 0.17, 0.022, 0.006), neck, tone));
+            parts.Add(Part(name + "-plate", Finish.Skin, hip + neck * 0.06 + surface, MeshData.Bevel(0.13, 0.17, 0.006, 0.002), neck, new Vec3(0.9, 0.9, 0.85)));
+            parts.Add(Part(name + "-pickup", Finish.Rubber, hip + neck * 0.05 + surface * 1.2, MeshData.Bevel(0.09, 0.03, 0.012, 0.003), neck));
+            parts.Add(Part(name + "-bridge", Finish.Metal, hip + neck * -0.12 + surface * 1.15, MeshData.Bevel(0.08, 0.045, 0.014, 0.004), neck));
+            Vec3 across = ModelPart.Cross(neck.Normalized(), front).Normalized();
+            for (int i = 0; i < strings; i++)
+            {
+                Vec3 side = across * ((i - (strings - 1) / 2.0) * 0.038 / strings);
+                parts.Add(Tube(name + "-string", Finish.Metal, hip + neck * -0.12 + side + surface * 1.65, hip + neck * 1.0 + side + surface * 1.65, 0.0013, 0.0013, 6));
+                parts.Add(Tube(name + "-key", Finish.Metal, hip + neck * (1.03 + i * 0.14 / strings) + across * 0.045 + surface, hip + neck * (1.03 + i * 0.14 / strings) + across * 0.07 + surface, 0.0055, 0.009, 8));
+            }
+            parts.Add(Tube(name + "-strap", Finish.Rubber, hip + neck * 0.31 + new Vec3(-0.05, 0.1, 0), body.At(-0.06, 0.82, 0.02), 0.014, 0.014, 8));
+            AddReach(parts, "arm-neck", body, 1, hip + neck * 0.78 + new Vec3(0, -0.035, -0.02), look);
+            AddReach(parts, "arm-move", body, -1, hip + neck * 0.0 + new Vec3(0, 0.05, -0.065), look);
+            return parts;
         }
     }
 }

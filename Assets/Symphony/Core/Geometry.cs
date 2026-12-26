@@ -214,6 +214,36 @@ namespace SymphonyVR.Core
             return mesh;
         }
 
+        /// <summary>Призма по контуру в плоскости XZ высотой height. Контур виден целиком из своей середины.</summary>
+        public static MeshData Prism((double X, double Z)[] outline, double height)
+        {
+            var mesh = new MeshData();
+            double cx = 0, cz = 0, area = 0;
+            for (int i = 0; i < outline.Length; i++)
+            {
+                (double X, double Z) a = outline[i], b = outline[(i + 1) % outline.Length];
+                double k = a.X * b.Z - b.X * a.Z;
+                area += k; cx += (a.X + b.X) * k / 3; cz += (a.Z + b.Z) * k / 3;
+            }
+            cx /= area; cz /= area;
+            void Face(Vec3 a, Vec3 b, Vec3 c, Vec3 n)
+            {
+                int first = mesh.Vertex(a, n, a.X, a.Z);
+                mesh.Vertex(b, n, b.X, b.Z); mesh.Vertex(c, n, c.X, c.Z);
+                bool flip = ModelPart.Cross(b - a, c - a).Dot(n) < 0;
+                mesh.Triangles.AddRange(flip ? new[] { first, first + 2, first + 1 } : new[] { first, first + 1, first + 2 });
+            }
+            for (int i = 0; i < outline.Length; i++)
+            {
+                (double X, double Z) a = outline[i], b = outline[(i + 1) % outline.Length];
+                foreach (double y in new[] { 0, height }) Face(new Vec3(cx, y, cz), new Vec3(a.X, y, a.Z), new Vec3(b.X, y, b.Z), new Vec3(0, y > 0 ? 1 : -1, 0));
+                var n = new Vec3((b.Z - a.Z) * Math.Sign(area), 0, (a.X - b.X) * Math.Sign(area)).Normalized();
+                Face(new Vec3(a.X, 0, a.Z), new Vec3(b.X, 0, b.Z), new Vec3(b.X, height, b.Z), n);
+                Face(new Vec3(a.X, 0, a.Z), new Vec3(b.X, height, b.Z), new Vec3(a.X, height, a.Z), n);
+            }
+            return mesh;
+        }
+
         private static Vec3 Axis(int i) => new Vec3(i == 0 ? 1 : 0, i == 1 ? 1 : 0, i == 2 ? 1 : 0);
     }
 

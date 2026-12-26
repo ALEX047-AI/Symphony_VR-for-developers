@@ -116,15 +116,9 @@ namespace SymphonyVR.Runtime
             world = worldSpace;
             Canvas canvas = gameObject.AddComponent<Canvas>();
             CanvasScaler scaler = gameObject.AddComponent<CanvasScaler>();
-            var root = (RectTransform)transform;
             if (worldSpace)
             {
-                canvas.renderMode = RenderMode.WorldSpace;
-                canvas.worldCamera = view;
-                root.sizeDelta = new Vector2(1280, 720);
-                root.position = new Vector3(0, 1.75f, 3f);
-                root.localScale = Vector3.one * 0.0022f;
-                scaler.dynamicPixelsPerUnit = 2;
+                SetupWorld(canvas, scaler, view);
             }
             else SetupOverlay(canvas, scaler);
 
@@ -224,6 +218,18 @@ namespace SymphonyVR.Runtime
             return UiFont;
         }
 
+        /// <summary>Экран в шлеме: плоскость перед игроком.</summary>
+        public static void SetupWorld(Canvas canvas, CanvasScaler scaler, Camera view, float height = 1.65f)
+        {
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = view;
+            var root = (RectTransform)canvas.transform;
+            root.sizeDelta = new Vector2(1280, 720);
+            root.position = new Vector3(0, height, 2.5f);
+            root.localScale = Vector3.one * 0.0023f;
+            scaler.dynamicPixelsPerUnit = 3; // буквы рисуются с запасом: в шлеме их видно вблизи
+        }
+
         public static void SetupOverlay(Canvas canvas, CanvasScaler scaler)
         {
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -321,6 +327,7 @@ namespace SymphonyVR.Runtime
 
             float y = main ? 200 : 232;
             y = ShowTiles(figures, y);
+            body.fontSize = world && items.Count == 0 ? 32 : 19; // подсказки проверки читают на ходу
             body.text = main ? (items.Count > 0 ? items[selected].Hint : "") : text;
             body.rectTransform.anchoredPosition = new Vector2(0, y);
             if (main) y -= 40; else if (text.Length > 0) y -= body.preferredHeight + 18;

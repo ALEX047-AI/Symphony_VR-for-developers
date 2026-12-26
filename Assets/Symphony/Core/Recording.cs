@@ -38,6 +38,8 @@ namespace SymphonyVR.Core
         private static readonly int[] MajorScale = { 0, 2, 4, 5, 7, 9, 11 }, MinorScale = { 0, 2, 3, 5, 7, 8, 10 };
 
         public string Title = "";
+        /// <summary>Карта, уже сделанная из этой записи: следующая заменит её, а не ляжет рядом.</summary>
+        public string MapId = "";
         public double Bpm = 100;
         public int BeatsPerBar = 4, Bars = 8, Key;
         public bool Minor;
@@ -139,12 +141,22 @@ namespace SymphonyVR.Core
             return data;
         }
 
+        /// <summary>Дорожка, по которой играют. Без ударных это мелодия: семь ступеней ложатся на семь инструментов.</summary>
+        private IEnumerable<StudioHit> Playable()
+        {
+            List<StudioHit> drums = Tracks.Where(t => t.IsDrums && Audible(t)).SelectMany(t => t.Hits).OrderBy(h => h.Time).ThenBy(h => h.Step).ToList();
+            if (drums.Count > 0) return drums;
+            StudioTrack lead = Tracks.Where(Audible).OrderByDescending(t => t.Hits.Count).FirstOrDefault();
+            // Две палочки берут не больше двух нот аккорда.
+            return lead == null ? drums : lead.Hits.GroupBy(h => Math.Round(h.Time, 2)).SelectMany(g => g.OrderBy(h => h.Step).Take(2)).OrderBy(h => h.Time).ThenBy(h => h.Step);
+        }
+
         /// <summary>Карта для игры: ударные становятся нотами, остальное — музыкой. Перед началом такт счёта.</summary>
         public Beatmap ToMap(string trackId, string audioSource)
         {
             var map = new Beatmap { TrackId = trackId, Title = Title, AudioSource = audioSource, Bpm = Bpm, BeatsPerBar = BeatsPerBar, Duration = BarSeconds + Length + 0.5, Tags = { "user" } };
             var used = new HashSet<(string, double)>();
-            foreach (StudioHit h in Tracks.Where(t => t.IsDrums && Audible(t)).SelectMany(t => t.Hits).OrderBy(h => h.Time).ThenBy(h => h.Step))
+            foreach (StudioHit h in Playable())
             {
                 double time = Math.Round(BarSeconds + h.Time, 6);
                 if (used.Add((InstrumentIds.All[h.Step], Math.Round(time, 2)))) map.Notes.Add(new BeatmapNote { Id = "r" + (map.Notes.Count + 1), Instrument = InstrumentIds.All[h.Step], Time = time, Velocity = h.Velocity });
@@ -201,11 +213,11 @@ namespace SymphonyVR.Core
             return r;
         }
 
-        public Recording Copy() => new Recording { Title = Title, Bpm = Bpm, BeatsPerBar = BeatsPerBar, Bars = Bars, Key = Key, Minor = Minor, Room = Room, Tracks = Tracks.Select(t => t.Copy()).ToList() };
+        public Recording Copy() => new Recording { Title = Title, MapId = MapId, Bpm = Bpm, BeatsPerBar = BeatsPerBar, Bars = Bars, Key = Key, Minor = Minor, Room = Room, Tracks = Tracks.Select(t => t.Copy()).ToList() };
 
         public string Write() => Json.Write(new Dictionary<string, object>
         {
-            ["recordingVersion"] = CurrentVersion, ["title"] = Title, ["bpm"] = Bpm, ["beatsPerBar"] = BeatsPerBar, ["bars"] = Bars, ["key"] = Key, ["minor"] = Minor, ["room"] = Room,
+            ["recordingVersion"] = CurrentVersion, ["title"] = Title, ["map"] = MapId, ["bpm"] = Bpm, ["beatsPerBar"] = BeatsPerBar, ["bars"] = Bars, ["key"] = Key, ["minor"] = Minor, ["room"] = Room,
             ["tracks"] = Tracks.Select(t => (object)new Dictionary<string, object>
             {
                 ["voice"] = t.Voice, ["volume"] = t.Volume, ["muted"] = t.Muted, ["solo"] = t.Solo, ["octave"] = t.Octave,
@@ -220,7 +232,7 @@ namespace SymphonyVR.Core
             double In(double v, double low, double high) => v >= low && v <= high ? v : low;
             var r = new Recording
             {
-                Title = Json.Str(o, "title"), Bpm = Math.Max(40, Math.Min(240, Json.Num(o, "bpm", 100))), BeatsPerBar = (int)In(Json.Int(o, "beatsPerBar", 4), 2, 7),
+                Title = Json.Str(o, "title"), MapId = Json.Str(o, "map", ""), Bpm = Math.Max(40, Math.Min(240, Json.Num(o, "bpm", 100))), BeatsPerBar = (int)In(Json.Int(o, "beatsPerBar", 4), 2, 7),
                 Bars = (int)In(Json.Int(o, "bars", 8), 1, MaxBars), Key = (int)In(Json.Int(o, "key", 0), 0, 11), Minor = Json.Bool(o, "minor", false), Room = In(Json.Num(o, "room", 0.25), 0, 1), Tracks = new List<StudioTrack>()
             };
             foreach (object item in Json.Arr(o, "tracks").Take(MaxTracks))

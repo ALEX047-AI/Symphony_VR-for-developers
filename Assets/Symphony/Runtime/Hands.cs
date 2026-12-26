@@ -38,7 +38,7 @@ namespace SymphonyVR.Runtime
         public Vector3? TipOf(int hand) => hands[hand].Tracked ? hands[hand].Stick.TransformPoint(0, (float)StageModel.StickLength, 0) : (Vector3?)null;
         public List<string> ScenarioHits { get; } = new List<string>();
         public bool ScenarioRunning => scenario != null;
-        public bool HeadsetActive => XRSettings.isDeviceActive;
+        public bool HeadsetActive => Headset.Active;
         public bool HeadTracked { get; private set; }
         public bool LastHapticSent { get; private set; }
         public int MenuStep { get; private set; }     // -1 вверх, +1 вниз — однократно на отклонение
@@ -63,9 +63,6 @@ namespace SymphonyVR.Runtime
                 hand.Stick = stick.transform;
                 stick.SetActive(false);
             }
-            var subsystems = new List<XRInputSubsystem>();
-            SubsystemManager.GetSubsystems(subsystems);
-            foreach (XRInputSubsystem s in subsystems) s.TrySetTrackingOriginMode(TrackingOriginModeFlags.Floor);
         }
 
         private void OnEnable() => Application.onBeforeRender += UpdateHead;
@@ -93,6 +90,7 @@ namespace SymphonyVR.Runtime
 
         public void Tick()
         {
+            if (HeadsetActive) Headset.KeepFloor();
             UpdateHead();
             double now = Time.realtimeSinceStartupAsDouble;
             if (scenario != null) TickScenario(now);

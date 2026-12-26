@@ -16,7 +16,9 @@ namespace SymphonyVR.Runtime
         private void ShowRecordings()
         {
             ClearStage();
-            goBack = ShowCreate;
+            ShowVenue(StageModel.RecordRoom);
+            Stage.ShowRecording(false, Text["rec.lamp.off"]);
+            goBack = LeaveRecordings;
             var items = new List<MenuItem> { Item("rec.new", ShowTemplates) };
             string problem = "";
             if (Directory.Exists(RecordingFolder))
@@ -27,9 +29,17 @@ namespace SymphonyVR.Runtime
                         items.Add(new MenuItem(() => song.Title, () => OpenRecording(song, Path.GetFileNameWithoutExtension(file))) { Note = Text.Format("rec.note", song.Tracks.Count, song.Length) });
                     }
                     catch (Exception ex) when (ex is JsonFormatException || ex is IOException) { problem = "\n" + Path.GetFileName(file) + ": " + ex.Message; }
-            items.Add(Item("studio.folder", () => { Directory.CreateDirectory(RecordingFolder); Application.OpenURL("file:///" + RecordingFolder.Replace('\\', '/')); }));
-            items.Add(Item("menu.back", ShowCreate));
+            if (!Hands.HeadsetActive && !Application.isMobilePlatform) items.Add(Item("studio.folder", () => { Directory.CreateDirectory(RecordingFolder); Application.OpenURL("file:///" + RecordingFolder.Replace('\\', '/')); }));
+            items.Add(Item("menu.back", LeaveRecordings));
             Screen.ShowMenu(Text["menu.recorder"], Text["rec.about"] + problem, items, 0);
+        }
+
+        // В шлеме из творчества доступна только студия: остальным редакторам нужны клавиатура и мышь.
+        private void LeaveRecordings()
+        {
+            if (Hands.HeadsetActive || Application.isMobilePlatform) { ShowMain(); return; }
+            RestoreVenue();
+            ShowCreate();
         }
 
         private void ShowTemplates()
@@ -49,6 +59,7 @@ namespace SymphonyVR.Runtime
         {
             ClearStage();
             Screen.HideMenu();
+            ShowVenue(StageModel.RecordRoom);
             mode = Mode.Recorder;
             goBack = null;
             Recorder.Show(song, id);
@@ -76,10 +87,20 @@ namespace SymphonyVR.Runtime
 
         private string RecordingToMap(Recording song)
         {
-            Beatmap created = Library.Create(song.Title, song.RenderForMap(), song.Bpm);
-            Library.Save(song.ToMap(created.TrackId, created.AudioSource));
+            float[] audio = song.RenderForMap();
+            Beatmap map = Library.Load().Select(t => t.Map).FirstOrDefault(m => song.MapId.Length > 0 && m.TrackId == song.MapId);
+            if (map == null) map = Library.Create(song.Title, audio, song.Bpm);
+            else Library.WriteAudio(map.AudioSource, audio);
+            Library.Save(song.ToMap(map.TrackId, map.AudioSource));
+            Audio.Forget("user:" + map.AudioSource);
             ReloadLibrary();
-            return created.TrackId;
+            return map.TrackId;
+        }
+
+        private void PerformRecording(Recording song, string id)
+        {
+            Track track = library.First(t => t.Map.TrackId == song.MapId);
+            Play(new Performance { Track = track, Ranked = true, Exit = () => OpenRecording(song, id) });
         }
     }
 }

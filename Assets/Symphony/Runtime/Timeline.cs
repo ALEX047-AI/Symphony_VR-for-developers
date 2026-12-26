@@ -41,26 +41,34 @@ namespace SymphonyVR.Runtime
     {
         private readonly List<(Image Back, Text Text, Func<string> Label, Action Run)> buttons = new List<(Image, Text, Func<string>, Action)>();
 
-        public ButtonRow(Font font, Transform parent, float top, IReadOnlyList<(Func<string> Label, Action Run)> actions)
+        public ButtonRow(Font font, Transform parent, float top, IReadOnlyList<(Func<string> Label, Action Run)> actions, float step = 46)
         {
             for (int i = 0; i < actions.Count; i++)
             {
                 Image box = ScreenView.Panel(parent, new Color(1, 1, 1, 0.07f));
-                ScreenView.Place(box.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-490 + (i % 5) * 245, top - (i / 5) * 46), new Vector2(236, 38));
+                ScreenView.Place(box.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-490 + (i % 5) * 245, top - (i / 5) * step), new Vector2(236, step - 8));
                 Text text = ScreenView.Label(font, box.transform, 17, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(230, 34), ScreenView.Ink);
                 buttons.Add((box, text, actions[i].Label, actions[i].Run));
             }
         }
+
+        public const int PerRow = 5;
+        public int Count => buttons.Count;
+        /// <summary>Выбранная стиком кнопка; -1 — ни одной.</summary>
+        public int Focus { get; set; } = -1;
+        public void Press() { if (Focus >= 0) buttons[Focus].Run(); }
+        public void Show(bool shown) { foreach (var b in buttons) if (b.Back.gameObject.activeSelf != shown) b.Back.gameObject.SetActive(shown); }
 
         public void Refresh() { foreach (var b in buttons) b.Text.text = b.Label(); }
 
         /// <summary>Возвращает true, если щелчок пришёлся на кнопку.</summary>
         public bool Tick(Vector2 pointer, bool click)
         {
-            foreach (var b in buttons)
+            for (int i = 0; i < buttons.Count; i++)
             {
+                var b = buttons[i];
                 bool over = b.Back.rectTransform.rect.Contains(pointer - b.Back.rectTransform.anchoredPosition);
-                b.Back.color = new Color(1, 1, 1, over ? 0.18f : 0.07f);
+                b.Back.color = i == Focus ? new Color(0.2f, 0.62f, 1, 0.55f) : new Color(1, 1, 1, over ? 0.18f : 0.07f);
                 if (over && click) { b.Run(); return true; }
             }
             return false;

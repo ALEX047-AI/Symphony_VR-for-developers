@@ -109,7 +109,13 @@ namespace SymphonyVR.Tests
                 Assert.AreEqual(map.Duration * SoundSynth.SampleRate, r.RenderForMap().Length, 2);
                 r.Tracks[1].Solo = true;
                 Assert.IsFalse(r.Audible(r.Tracks[0]));
-                Assert.AreEqual(0, r.ToMap("user-x", "a.wav").Notes.Count);
+                // Без ударных играют по мелодии: не больше двух нот сразу.
+                Beatmap melody = r.ToMap("user-x", "a.wav");
+                Assert.AreEqual(r.Tracks[1].Hits.Count, melody.Notes.Count);
+                r.Tracks[1].Solo = false; r.Tracks[2].Solo = true;
+                Assert.IsTrue(r.ToMap("user-x", "a.wav").Notes.GroupBy(n => n.Time).All(g => g.Count() == 2));
+                r.MapId = "user-x";
+                Assert.AreEqual("user-x", Recording.Parse(r.Write()).MapId);
             }
         }
     }

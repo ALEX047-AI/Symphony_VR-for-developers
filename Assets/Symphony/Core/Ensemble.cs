@@ -248,6 +248,9 @@ namespace SymphonyVR.Core
                 Chord c = chords[i];
                 int root = c.Root, third = c.Minor ? 3 : 4;
                 int[] triad = { root + 12, root + 12 + third, root + 19 };
+                if (id == "duo") // гитарист негромко берёт аккорд на каждую вторую долю
+                    for (double b = 0; b + 0.4 <= c.Length; b += 2)
+                        for (int k = 0; k < 3; k++) Play(Timbre.Steel, c.Beat + b + k * 0.03, Math.Min(1.8, c.Length - b), triad[k] + 12, 0.032);
                 if (id == "strings" || id == "orchestra")
                 {
                     foreach (int note in triad) Play(Timbre.Strings, c.Beat, c.Length, note + 12, id == "orchestra" ? 0.042 : 0.055);

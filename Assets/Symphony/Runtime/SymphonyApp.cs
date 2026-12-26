@@ -104,7 +104,7 @@ namespace SymphonyVR.Runtime
             Pattern.Build(this, SavePattern, ExportPattern);
             Pattern.Closed += ShowPatterns;
             Recorder = Child<RecorderView>("Recorder");
-            Recorder.Build(this, SaveRecording, ExportRecording, RecordingToMap);
+            Recorder.Build(this, SaveRecording, ExportRecording, RecordingToMap, PerformRecording);
             Recorder.Closed += ShowRecordings;
             Desktop.Struck += (id, time, source) => OnStruck(id, time, 0.8, source);
             Hands.Struck += OnStruck;
@@ -172,7 +172,8 @@ namespace SymphonyVR.Runtime
             else if (mode == Mode.Calibration && Audio.Clock.Position > CalibrationBeat * CalibrationBeats) FinishCalibration();
             if (mode != Mode.Playing && mode != Mode.Paused) Stage.ShowBeat(Time.timeAsDouble * 1.2, 4, false);
             TurnView();
-            bool striking = (mode == Mode.Playing && !Listening) || mode == Mode.Calibration || (mode == Mode.FreePlay && !Screen.MenuVisible);
+            bool striking = (mode == Mode.Playing && !Listening) || mode == Mode.Calibration || (mode == Mode.FreePlay && !Screen.MenuVisible) || Recorder.Performing;
+            if (Recorder.Performing && Desktop.Clicked && Desktop.PadUnderPointer(View, Stage.Pads) is string pressed) OnStruck(pressed, Time.realtimeSinceStartupAsDouble, 0.8, "mouse");
             Screen.ShowKeys(striking && Profile.KeyHints && !Hands.HeadsetActive && !Application.isMobilePlatform, View, Stage.Pads, Desktop.KeyName);
             if (Desktop.Rebinding || Desktop.Typing || mode == Mode.Diagnostics || mode == Mode.Pattern || mode == Mode.Recorder || (mode == Mode.Studio && !Screen.MenuVisible)) return;
 
@@ -199,7 +200,7 @@ namespace SymphonyVR.Runtime
         private void TurnView()
         {
             if (Hands.HeadsetActive || (mode == Mode.Playing && Listening && !current.ShowNotes)) return;
-            Quaternion target = Quaternion.Euler(viewAngle.x, viewAngle.y + (Screen.MenuVisible ? -17 : 0), 0);
+            Quaternion target = Recorder.Open && !Recorder.Performing ? Quaternion.Euler(17, 0, 0) : Quaternion.Euler(viewAngle.x, viewAngle.y + (Screen.MenuVisible ? -17 : 0), 0); // над пультом студии видно окно аппаратной
             View.transform.rotation = Quaternion.Slerp(View.transform.rotation, target, 1 - Mathf.Exp(-6 * Time.unscaledDeltaTime));
         }
 

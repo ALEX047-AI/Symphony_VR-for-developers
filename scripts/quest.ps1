@@ -57,7 +57,7 @@ function Start-Game {
     Start-Sleep 3
     $process = & $script:adbPath shell pidof $package
     if (-not $process) { Write-Error 'Приложение закрылось сразу после запуска. Сохраните журнал: pwsh scripts/quest.ps1 Log' }
-    Write-Output 'Игра запущена. Наденьте шлем и выберите «Диагностика Quest».'
+    Write-Output 'Игра запущена. Наденьте шлем и выберите «Проверить шлем».'
 }
 
 function Save-Report([switch]$LogOnly) {
@@ -67,7 +67,7 @@ function Save-Report([switch]$LogOnly) {
     Invoke-Adb 'logcat', '-d', '-s', 'Unity:V', 'AndroidRuntime:E', 'DEBUG:F', 'libc:F' | Set-Content "$folder/logcat.txt" -Encoding utf8
     if (-not $LogOnly) {
         $names = @(& $script:adbPath shell ls "/sdcard/Android/data/$package/files" 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^(diagnostics-[\w-]+|last-replay)\.json$' })
-        if ($names -notmatch '^diagnostics') { Write-Warning 'Отчёта диагностики ещё нет. Пройдите «Диагностика Quest» в игре.' }
+        if ($names -notmatch '^diagnostics') { Write-Warning 'Отчёта диагностики ещё нет. Пройдите «Проверить шлем» в игре.' }
         foreach ($name in $names) { Invoke-Adb 'pull', "/sdcard/Android/data/$package/files/$name", "$folder/$name" | Out-Null }
     }
     Compress-Archive "$folder/*" "$folder.zip" -Force
@@ -127,7 +127,7 @@ switch ($Command) {
     }
     'All' {
         Test-Headset; Install-Game; Start-Game
-        Read-Host 'Пройдите «Диагностика Quest» в шлеме до слова «Готово», затем нажмите Enter здесь'
+        Read-Host 'Пройдите «Проверить шлем» в шлеме до слова «Готово», затем нажмите Enter здесь'
         Save-Report
     }
 }

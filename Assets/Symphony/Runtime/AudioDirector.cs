@@ -82,8 +82,8 @@ namespace SymphonyVR.Runtime
         /// <summary>Акустика площадки: арена гулкая, зал тёплый, студия почти сухая.</summary>
         public void SetVenue(string venue)
         {
-            room.reverbPreset = venue == "hall" ? AudioReverbPreset.Concerthall : venue == "studio" ? AudioReverbPreset.Livingroom : venue == "park" ? AudioReverbPreset.Plain : AudioReverbPreset.Arena;
-            float mix = venue == "hall" ? 0.5f : venue == "studio" ? 0.35f : venue == "park" ? 0.22f : 0.42f;
+            room.reverbPreset = venue == "hall" ? AudioReverbPreset.Concerthall : venue == "studio" || venue == StageModel.RecordRoom ? AudioReverbPreset.Livingroom : venue == "park" ? AudioReverbPreset.Plain : AudioReverbPreset.Arena;
+            float mix = venue == "hall" ? 0.5f : venue == "studio" ? 0.35f : venue == StageModel.RecordRoom ? 0.2f : venue == "park" ? 0.22f : 0.42f;
             foreach (AudioSource voice in voices) voice.reverbZoneMix = mix;
         }
 

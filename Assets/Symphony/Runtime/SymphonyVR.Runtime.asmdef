@@ -1,6 +1,6 @@
 {
   "name": "SymphonyVR.Runtime",
   "rootNamespace": "SymphonyVR.Runtime",
-  "references": ["SymphonyVR.Core", "Unity.InputSystem", "UnityEngine.UI", "Unity.RenderPipelines.Core.Runtime", "Unity.RenderPipelines.Universal.Runtime"],
+  "references": ["SymphonyVR.Core", "Unity.InputSystem", "Unity.XR.Management", "UnityEngine.UI", "Unity.RenderPipelines.Core.Runtime", "Unity.RenderPipelines.Universal.Runtime"],
   "autoReferenced": true
 }

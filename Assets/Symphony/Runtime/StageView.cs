@@ -46,6 +46,7 @@ namespace SymphonyVR.Runtime
         private readonly List<Transform> crowd = new List<Transform>();
         private readonly List<(Transform Body, Transform Arm, Vector3 Place, bool Dances)> musicians = new List<(Transform, Transform, Vector3, bool)>();
         private GameObject conductorRoot;
+        private readonly List<GameObject> leftSide = new List<GameObject>(); // уступают место сопернику
         private readonly List<(Transform Root, Quaternion Base, Material Light, bool Moving)> beams = new List<(Transform, Quaternion, Material, bool)>();
         private StageLook look;
         private Material noteMaterial, haloMaterial, ribbonMaterial, burstMaterial, mirrorGlow, mirrorScreen;
@@ -323,6 +324,8 @@ namespace SymphonyVR.Runtime
             look.Apply(id);
             venueRoot = Child("Venue", transform);
             List<ModelPart> parts = StageModel.Venue(id);
+            BuildRecordLamp(parts.Where(p => p.Name == "rec-lamp").ToList());
+            parts.RemoveAll(p => p.Name == "rec-lamp");
             BuildGroup(parts, venueRoot.transform, Vector3.zero);
             BuildMirror(parts);
             BuildLights(id);
@@ -342,21 +345,27 @@ namespace SymphonyVR.Runtime
                 BuildGroup(group, root.transform, Vector3.zero);
                 crowd.Add(root.transform);
             }
+            leftSide.Clear();
             if (id == "studio") return; // в студии игрок занимается один
+            if (id == StageModel.RecordRoom) { foreach (List<ModelPart> person in StageModel.StudioCrew()) AddMusician(person); return; }
             List<ModelPart> conductor = StageModel.Conductor();
             conductorRoot = Child("Conductor", peopleRoot.transform);
             BuildGroup(conductor.Where(p => !p.Name.StartsWith("arm")), conductorRoot.transform, Vector3.zero);
             leftArm = Arm(conductor, "arm-left", conductorRoot);
             rightArm = Arm(conductor, "arm-right", conductorRoot);
-            if (rivalRoot != null) conductorRoot.SetActive(false);
-            foreach (List<ModelPart> musician in StageModel.Ensemble(band))
-            {
-                GameObject root = Child("Musician", peopleRoot.transform);
-                Vector3 feet = musician[0].Position.ToUnity();
-                root.transform.position = feet;
-                BuildGroup(musician.Where(p => !p.Name.StartsWith("arm-move")), root.transform, feet);
-                musicians.Add((root.transform, Arm(musician, "arm-move", root), feet, musician[0].Name == "dancer"));
-            }
+            leftSide.Add(conductorRoot);
+            foreach (List<ModelPart> musician in StageModel.Ensemble(band)) AddMusician(musician);
+            foreach (GameObject person in leftSide) person.SetActive(rivalRoot == null);
+        }
+
+        private void AddMusician(List<ModelPart> musician)
+        {
+            GameObject root = Child("Musician", peopleRoot.transform);
+            Vector3 feet = musician[0].Position.ToUnity();
+            root.transform.position = feet;
+            BuildGroup(musician.Where(p => !p.Name.StartsWith("arm-move")), root.transform, feet);
+            musicians.Add((root.transform, Arm(musician, "arm-move", root), feet, musician[0].Name == "dancer"));
+            if (feet.x < -1.5f) leftSide.Add(root);
         }
 
         // Отражение в глянцевом полу: те же огни, перевёрнутые относительно настила. Второй рендер сцены не нужен.

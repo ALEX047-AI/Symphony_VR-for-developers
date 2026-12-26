@@ -54,7 +54,7 @@ namespace SymphonyVR.Tests
         [Test]
         public void Meshes_HaveConsistentFacingAndNoDegenerates()
         {
-            foreach (string venue in StageModel.Venues)
+            foreach (string venue in StageModel.Venues.Append(StageModel.RecordRoom))
             {
                 IEnumerable<ModelPart> parts = StageModel.Kit(StageModel.Pads()).Concat(StageModel.Venue(venue)).Concat(StageModel.Conductor()).Concat(StageModel.Pads().SelectMany(StageModel.Lane))
                     .Concat(StageModel.Crowd(venue).SelectMany(g => g)).Concat(StageModel.Ensemble("orchestra").SelectMany(g => g)).Concat(StageModel.Drummer(2)).Concat(StageModel.Kit(StageModel.Pads())).Append(new ModelPart { Name = "stick", Mesh = StageModel.Stick() });
@@ -87,8 +87,25 @@ namespace SymphonyVR.Tests
         {
             foreach (string id in StageModel.Bands)
                 Assert.AreEqual(id + ":", id + ":" + string.Join(",", Turned(StageModel.Ensemble(id).SelectMany(g => g), out _)));
+            Assert.AreEqual(0, Turned(StageModel.StudioCrew().SelectMany(g => g), out _).Count);
             (List<ModelPart> upper, List<ModelPart> fore) = StageModel.DrummerArm(1);
             Assert.AreEqual(0, Turned(upper.Concat(fore), out _).Count);
+        }
+
+        [Test]
+        public void Backline_LeavesRoomForPlayerAndRival()
+        {
+            // Предметы не попадают в зону взмаха палочек; у места соперника остаётся свободный круг.
+            foreach (string venue in StageModel.Venues.Append(StageModel.RecordRoom))
+                foreach (ModelPart part in StageModel.Venue(venue).Where(p => !p.Name.StartsWith("rug") && !p.Name.StartsWith("riser") && p.Name != "deck" && p.Name != "floor"))
+                    foreach (Vec3 v in part.Mesh.Vertices)
+                    {
+                        Vec3 at = part.ToWorld(v);
+                        if (at.Y < 0.05 || at.Y > 2.6) continue;
+                        Assert.IsFalse(at.Z > -0.6 && at.Z < 1.0 && Math.Abs(at.X) < 1.25, venue + ": " + part.Name + " мешает играть");
+                        double dx = at.X - StageModel.RivalPlace.X, dz = at.Z - StageModel.RivalPlace.Z;
+                        if (venue != "studio" && venue != StageModel.RecordRoom) Assert.IsTrue(dx * dx + dz * dz > 0.5 * 0.5, venue + ": " + part.Name + " стоит на месте соперника");
+                    }
         }
 
         [Test]

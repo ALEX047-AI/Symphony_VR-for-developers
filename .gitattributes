@@ -7,3 +7,4 @@
 *.wav binary
 *.docx binary
 *.pptx binary
+*.cmd text eol=crlf

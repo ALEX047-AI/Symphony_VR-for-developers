@@ -56,6 +56,7 @@ namespace SymphonyVR.Runtime
                 Item("menu.composer", ShowComposer), Item("menu.concert", ShowConcert), Item("menu.rival", ShowRivals), Item("menu.free", StartFreePlay)
             };
             if (!Application.isMobilePlatform && !Hands.HeadsetActive) items.Add(Item("menu.create", ShowCreate));
+            else items.Add(Item("menu.create", ShowRecordings));
             items.Add(Item("menu.shop", ShowShop));
             items.Add(Item("menu.progress", ShowProgressScreen));
             items.Add(Item("menu.settings", ShowSettings));
@@ -63,7 +64,7 @@ namespace SymphonyVR.Runtime
             if (Hands.HeadsetActive) items.Add(Item("menu.diagnostics", StartDiagnostics));
             if (!Application.isMobilePlatform) items.Add(Item("menu.quit", Application.Quit));
             settingsInPause = false;
-            Screen.Footer = Text["menu.hint"];
+            Screen.Footer = Text[Hands.HeadsetActive ? "menu.hint.vr" : "menu.hint"];
             Screen.ShowMenu(Text["title"], "", items, -1, null, true);
         }
 

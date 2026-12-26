@@ -16,6 +16,13 @@ namespace SymphonyVR.Core
             return Part(name, finish, from, MeshData.Capsule(way.Length, r0, r1, segments), way, tint);
         }
 
+        /// <summary>Тонкая труба: концы почти плоские, треугольников вдвое меньше. Для проводов, струн, кромок и ручек.</summary>
+        private static ModelPart Thin(string name, Finish finish, Vec3 from, Vec3 to, double r0, double r1, int segments = 6, Vec3? tint = null)
+        {
+            Vec3 way = to - from;
+            return Part(name, finish, from, MeshData.Capsule(way.Length, r0, r1, segments, 1), way, tint);
+        }
+
         /// <param name="depth">Множитель глубины корпусов: у электронных пэдов они плоские.</param>
         public static List<ModelPart> Kit(IEnumerable<StrikePad> pads, double depth = 1)
         {

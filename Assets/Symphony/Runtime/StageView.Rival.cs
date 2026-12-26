@@ -26,7 +26,7 @@ namespace SymphonyVR.Runtime
         public void ShowRival(int outfit, Gear shells)
         {
             HideRival();
-            if (conductorRoot != null) conductorRoot.SetActive(false);
+            foreach (GameObject neighbour in leftSide) neighbour.SetActive(false);
             rivalRoot = Child("Rival", transform);
             Vector3 place = StageModel.RivalPlace.ToUnity();
             rivalRoot.transform.position = place;
@@ -73,7 +73,7 @@ namespace SymphonyVR.Runtime
             Destroy(rivalShell);
             rivalRoot = null;
             rivalPads.Clear();
-            if (conductorRoot != null) conductorRoot.SetActive(true);
+            foreach (GameObject neighbour in leftSide) neighbour.SetActive(true);
         }
 
         /// <summary>Поза по времени музыки: при паузе соперник замирает вместе с ней.</summary>

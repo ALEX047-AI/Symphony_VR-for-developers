@@ -24,6 +24,7 @@ namespace SymphonyVR.Runtime
             ["arena"] = new Mood { Accent = new Color(0.1f, 0.55f, 1f), Accent2 = new Color(0.75f, 0.18f, 1f), Sky = new Color(0.1f, 0.13f, 0.24f), Ground = new Color(0.045f, 0.03f, 0.08f), Haze = new Color(0.014f, 0.018f, 0.05f, 0.05f), Key = new Color(1f, 0.9f, 0.78f), KeyPower = 1.15f, SidePower = 7, Bloom = 0.75f, Exposure = 0.25f, Mirror = 0.3f },
             ["hall"] = new Mood { Accent = new Color(1f, 0.62f, 0.25f), Accent2 = new Color(1f, 0.36f, 0.2f), Sky = new Color(0.3f, 0.22f, 0.15f), Ground = new Color(0.13f, 0.07f, 0.045f), Haze = new Color(0.075f, 0.042f, 0.022f, 0.022f), Key = new Color(1f, 0.86f, 0.66f), KeyPower = 1.25f, SidePower = 5, Bloom = 0.55f, Exposure = 0.25f, Mirror = 0.12f },
             ["studio"] = new Mood { Accent = new Color(0.2f, 0.85f, 0.8f), Accent2 = new Color(1f, 0.55f, 0.3f), Sky = new Color(0.27f, 0.28f, 0.33f), Ground = new Color(0.13f, 0.1f, 0.08f), Haze = new Color(0.05f, 0.055f, 0.075f, 0.004f), Key = new Color(1f, 0.93f, 0.84f), KeyPower = 1.2f, SidePower = 4, Bloom = 0.5f, Exposure = 0.2f, Mirror = 0.1f },
+            [StageModel.RecordRoom] = new Mood { Accent = new Color(1f, 0.6f, 0.3f), Accent2 = new Color(0.3f, 0.65f, 0.9f), Sky = new Color(0.3f, 0.26f, 0.23f), Ground = new Color(0.12f, 0.085f, 0.06f), Haze = new Color(0.05f, 0.038f, 0.03f, 0.004f), Key = new Color(1f, 0.9f, 0.76f), KeyPower = 1.15f, SidePower = 4.5f, Bloom = 0.5f, Exposure = 0.22f, Mirror = 0.1f },
             ["park"] = new Mood { Accent = new Color(1f, 0.5f, 0.3f), Accent2 = new Color(0.42f, 0.42f, 1f), Sky = new Color(0.2f, 0.19f, 0.34f), Ground = new Color(0.07f, 0.07f, 0.055f), Haze = new Color(0.075f, 0.045f, 0.1f, 0.01f), Key = new Color(1f, 0.88f, 0.76f), KeyPower = 1.1f, SidePower = 6, Bloom = 0.65f, Exposure = 0.25f, Mirror = 0.12f }
         };
 
@@ -207,7 +208,7 @@ namespace SymphonyVR.Runtime
                         float side = Mathf.SmoothStep(1, 0, Mathf.Abs(d.y - 0.18f) * 2.6f);
                         c += mood.Accent * 2.2f * side * Mathf.SmoothStep(1, 0, Mathf.Abs(angle + 1.35f) * 3.4f);
                         c += mood.Accent2 * 2.2f * side * Mathf.SmoothStep(1, 0, Mathf.Abs(angle - 1.35f) * 3.4f);
-                        float lamps = Mathf.Pow(Mathf.Abs(Mathf.Cos(angle * (venue == "studio" ? 2 : 6))), 24) * Mathf.SmoothStep(1, 0, Mathf.Abs(d.y - 0.3f) * 5);
+                        float lamps = Mathf.Pow(Mathf.Abs(Mathf.Cos(angle * (venue == "studio" || venue == StageModel.RecordRoom ? 2 : 6))), 24) * Mathf.SmoothStep(1, 0, Mathf.Abs(d.y - 0.3f) * 5);
                         c += (mood.Accent + Color.white * 0.4f) * lamps * 1.5f;
                         pixels[y * Size + x] = c;
                     }

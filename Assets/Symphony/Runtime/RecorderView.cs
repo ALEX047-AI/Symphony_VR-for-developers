@@ -12,11 +12,13 @@ namespace SymphonyVR.Runtime
 {
     /// <summary>
     /// Студия звукозаписи: до шести дорожек, запись дублей под метроном и остальные дорожки, громкость, соло,
-    /// выравнивание, отзвук, сведение в WAV и превращение в карту.
+    /// выравнивание, отзвук, сведение в WAV и игра под собственную запись. Комната видна всегда: пульт занимает низ
+    /// экрана, а во время записи и прослушивания сворачивается в полоску. В шлеме он висит перед игроком и управляется стиком.
     /// </summary>
     public sealed class RecorderView : MonoBehaviour
     {
-        private const float Left = -390, Right = 610, Top = 226, RowHeight = 47;
+        private const float Left = -390, Right = 610, FullTop = 72, FullRow = 34, StripTop = -290, StripRow = 10;
+        private float top = FullTop, rowHeight = FullRow;
         private static readonly string[] Keys12 = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         private static readonly Color[] TrackColors = { new Color(1, 0.42f, 0.34f), new Color(0.24f, 0.72f, 1), new Color(1, 0.78f, 0.28f), new Color(0.68f, 0.46f, 1), new Color(0.35f, 0.95f, 0.62f), new Color(1, 0.45f, 0.78f) };
 
@@ -27,6 +29,9 @@ namespace SymphonyVR.Runtime
         private string id = "", note = "";
         private Timeline grid;
         private Text title, status, hint;
+        private Image board;
+        private bool strip, headset;
+        private int playedTo;
         private ButtonRow buttons;
         private readonly List<Text> names = new List<Text>(), details = new List<Text>(), marks = new List<Text>();
         private readonly List<Recording> undo = new List<Recording>();
@@ -36,6 +41,7 @@ namespace SymphonyVR.Runtime
         private bool dirty, confirmExit;
         private Func<Recording, string, string> save;
         private Func<Recording, string> export, toMap;
+        private Action<Recording, string> perform;
 
         public bool Open => gameObject.activeSelf;
         public Recording Song => song;
@@ -43,42 +49,49 @@ namespace SymphonyVR.Runtime
         public bool IsRecording => state == State.Recording;
         public bool IsPlaying => state == State.Playing;
         public bool Busy => state == State.Loading;
+        /// <summary>Идёт запись или прослушивание: игрок смотрит на установку, а не на пульт.</summary>
+        public bool Performing => Open && (state == State.Playing || state == State.Recording);
         /// <summary>Место в записи, с; во время счёта отрицательное.</summary>
         public double Position => state == State.Recording ? app.Audio.Clock.Position - song.BarSeconds : app.Audio.Clock.Position;
         public event Action Closed;
 
         private string T(string key) => app.Text[key];
 
-        public void Build(SymphonyApp owner, Func<Recording, string, string> saveSong, Func<Recording, string> exportSong, Func<Recording, string> mapSong)
+        public void Build(SymphonyApp owner, Func<Recording, string, string> saveSong, Func<Recording, string> exportSong, Func<Recording, string> mapSong, Action<Recording, string> performSong)
         {
             app = owner;
             save = saveSong;
             export = exportSong;
             toMap = mapSong;
-            Font font = ScreenView.SetupPage(gameObject);
-            title = ScreenView.Label(font, transform, 28, TextAnchor.UpperLeft, new Vector2(-10, 322), new Vector2(1180, 40), ScreenView.Ink);
+            perform = performSong;
+            headset = app.Hands.HeadsetActive;
+            Font font = ScreenView.UiFont;
+            if (headset) ScreenView.SetupWorld(gameObject.AddComponent<Canvas>(), gameObject.AddComponent<CanvasScaler>(), app.View, 1.5f); // ниже микрофонов над установкой
+            else ScreenView.SetupPage(gameObject, false);
+            board = ScreenView.Box(transform, new Color(0.02f, 0.025f, 0.06f, 0.9f));
+            title = ScreenView.Label(font, transform, 24, TextAnchor.MiddleLeft, new Vector2(-330, 100), new Vector2(560, 36), ScreenView.Ink);
             title.fontStyle = FontStyle.Bold;
-            status = ScreenView.Label(font, transform, 18, TextAnchor.UpperLeft, new Vector2(-10, 284), new Vector2(1180, 28), ScreenView.Muted);
+            status = ScreenView.Label(font, transform, 18, TextAnchor.MiddleRight, new Vector2(290, 100), new Vector2(640, 30), ScreenView.Muted);
             grid = Timeline.Create(transform, Draw);
             for (int i = 0; i < Recording.MaxTracks; i++)
             {
-                float y = Top - RowHeight * (i + 0.5f);
-                names.Add(ScreenView.Label(font, transform, 17, TextAnchor.MiddleLeft, new Vector2(-508, y + 9), new Vector2(196, 24), ScreenView.Ink));
-                details.Add(ScreenView.Label(font, transform, 13, TextAnchor.MiddleLeft, new Vector2(-508, y - 11), new Vector2(196, 20), ScreenView.Muted));
+                float y = FullTop - FullRow * (i + 0.5f);
+                names.Add(ScreenView.Label(font, transform, 15, TextAnchor.MiddleLeft, new Vector2(-508, y + 6), new Vector2(196, 24), ScreenView.Ink));
+                details.Add(ScreenView.Label(font, transform, 12, TextAnchor.MiddleLeft, new Vector2(-508, y - 9), new Vector2(196, 20), ScreenView.Muted));
                 marks.Add(ScreenView.Label(font, transform, 15, TextAnchor.MiddleCenter, new Vector2(-418, y), new Vector2(52, 24), ScreenView.Muted));
             }
-            buttons = new ButtonRow(font, transform, -88, new (Func<string>, Action)[]
+            buttons = new ButtonRow(font, transform, -158, new (Func<string>, Action)[]
             {
-                (() => T(state == State.Recording ? "rec.stop" : "rec.record"), Record), (() => T(state == State.Playing ? "rec.stop" : "studio.play"), Listen),
+                (() => K(state == State.Recording ? "rec.stop" : "rec.record"), Record), (() => K(state == State.Playing ? "rec.stop" : "studio.play"), Listen),
                 (() => T("rec.add"), AddTrack), (() => app.Text.Format("rec.voice", VoiceName(Now.Voice)), () => Voice(1)), (() => T("rec.remove"), RemoveTrack),
                 (() => T("rec.quieter"), () => Volume(-0.1)), (() => T("rec.louder"), () => Volume(0.1)), (() => app.Text.Format("rec.octave", Now.Octave), Octave),
-                (() => T("rec.quantize"), () => Edit(() => song.Quantize(track, 4))), (() => T("rec.undo"), Undo),
+                (() => T("rec.quantize"), () => Edit(() => song.Quantize(track, 4))), (() => K("rec.undo"), Undo),
                 (() => app.Text.Format("pattern.slower", song.Bpm), () => Edit(() => song.SetBpm(song.Bpm - 4))), (() => T("pattern.faster"), () => Edit(() => song.SetBpm(song.Bpm + 4))),
                 (() => app.Text.Format("pattern.bars", song.Bars), () => Edit(() => song.SetBars(song.Bars >= Recording.MaxBars ? 4 : song.Bars * 2))), (() => app.Text.Format("rec.key", Keys12[song.Key], T(song.Minor ? "rec.minor" : "rec.major")), NextKey),
                 (() => app.Text.Format("rec.room", song.Room * 100), () => Edit(() => song.Room = song.Room > 0.76 ? 0 : song.Room + 0.25)),
-                (() => T("studio.save"), Save), (() => T("pattern.export"), Export), (() => T("rec.map"), Map), (() => T("pattern.rename"), Rename), (() => T("studio.exit"), Exit)
-            });
-            hint = ScreenView.Label(font, transform, 15, TextAnchor.UpperLeft, new Vector2(0, -302), new Vector2(1216, 60), ScreenView.Muted);
+                (() => K("studio.save"), Save), (() => T("pattern.export"), Export), (() => K("rec.perform"), Perform), (() => T("pattern.rename"), Rename), (() => K("studio.exit"), Exit)
+            }, 38);
+            hint = ScreenView.Label(font, transform, 13, TextAnchor.UpperLeft, new Vector2(0, -326), new Vector2(1216, 44), ScreenView.Muted);
             gameObject.SetActive(false);
         }
 
@@ -96,7 +109,33 @@ namespace SymphonyVR.Runtime
             note = "";
             state = State.Stopped;
             gameObject.SetActive(true);
-            hint.text = T("rec.hint");
+            hint.text = T(headset ? "rec.hint.vr" : "rec.hint");
+            strip = true;
+            Arrange(false);
+        }
+
+        /// <summary>В шлеме клавиатуры нет, поэтому «Enter: запись» превращается в «Запись».</summary>
+        private string K(string key)
+        {
+            string text = T(key);
+            int at = headset ? text.IndexOf(": ", StringComparison.Ordinal) : -1;
+            return at < 0 ? text : char.ToUpper(text[at + 2]) + text.Substring(at + 3);
+        }
+
+        // Полный пульт или полоска с дорожками внизу.
+        private void Arrange(bool small)
+        {
+            if (strip == small) return;
+            strip = small;
+            top = small ? StripTop : FullTop;
+            rowHeight = small ? StripRow : FullRow;
+            ScreenView.Place(board.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, small ? -322 : -116), new Vector2(headset ? 1280 : 2600, small ? 76 : 488));
+            ScreenView.Place(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-330, small ? 326 : 100), new Vector2(560, 36));
+            ScreenView.Place(status.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(290, small ? 326 : 100), new Vector2(640, 36));
+            status.fontSize = small ? 26 : 18;
+            hint.enabled = !small;
+            foreach (Text text in names.Concat(details).Concat(marks)) text.enabled = !small;
+            buttons.Show(!small);
         }
 
         private void Edit(Action change)
@@ -178,6 +217,7 @@ namespace SymphonyVR.Runtime
             note = problem ?? "";
             if (!Open || problem != null) { state = State.Stopped; yield break; }
             app.Audio.StartSong(0.15);
+            playedTo = 0;
             state = next;
         }
 
@@ -200,7 +240,8 @@ namespace SymphonyVR.Runtime
         public void Strike(string instrument, double songTime, double velocity)
         {
             int step = InstrumentIds.IndexOf(instrument);
-            Vector3 place = app.View.transform.position;
+            Vector3 place = app.Stage.Pads[step].Center.ToUnity();
+            app.Stage.Flash(instrument, velocity);
             if (Now.IsDrums) app.Audio.PlayDrum(instrument, place, velocity);
             else app.Audio.PlayTone(Now.Voice, song.Midi(Now, step), place, velocity);
             if (state == State.Recording) take.Add(new StudioHit(songTime - song.BarSeconds - app.Profile.LatencyMs / 1000, step, velocity));
@@ -208,7 +249,11 @@ namespace SymphonyVR.Runtime
 
         // ---------- Сохранение ----------
 
-        private void Rename() => app.Desktop.Type(song.Title, s => song.Title = s, () => { dirty = true; if (song.Title.Trim().Length == 0) song.Title = T("menu.recorder"); });
+        private void Rename()
+        {
+            if (headset) { note = T("rec.nokeys"); return; }
+            app.Desktop.Type(song.Title, s => song.Title = s, () => { dirty = true; if (song.Title.Trim().Length == 0) song.Title = T("menu.recorder"); });
+        }
 
         public void Save() => Try(() => { id = save(song, id); dirty = false; return T("pattern.saved"); });
         public void Export() => Try(() => app.Text.Format("pattern.exported", export(song)));
@@ -216,7 +261,18 @@ namespace SymphonyVR.Runtime
         public void Map()
         {
             if (song.ToMap("x", "").Notes.Count == 0) { note = T("rec.nodrums"); return; }
-            Try(() => { toMap(song); return T("rec.mapped"); });
+            Try(() => { song.MapId = toMap(song); return T("rec.mapped"); });
+        }
+
+        /// <summary>Сохраняет запись и сразу даёт сыграть её на сцене; после выступления студия откроется снова.</summary>
+        public void Perform()
+        {
+            Map();
+            if (song.MapId.Length == 0 || note != T("rec.mapped")) return;
+            Save();
+            if (dirty) return;
+            gameObject.SetActive(false);
+            perform(song, id);
         }
 
         private void Try(Func<string> action)
@@ -240,12 +296,17 @@ namespace SymphonyVR.Runtime
 
         private void Update()
         {
-            title.text = song.Title + (dirty ? " *" : "");
+            title.text = song.Title + (dirty ? " *" : "") + (Performing ? "   <size=16>" + T(headset ? "rec.how.vr" : "rec.how") + "</size>" : "");
             if (app.Desktop.Typing) return;
             if (state == State.Recording && Position > song.Length + 0.05) FinishTake();
             if (state == State.Playing && Position > song.Length + 1) Stop();
+            if (state == State.Playing) PlayAlong();
             HandleKeys();
             if (!Open) return;
+            if (headset) Steer(app.Hands.MenuStep, app.Hands.MenuSide, app.Hands.Confirm, app.Hands.Back);
+            if (!Open) return;
+            Arrange(Performing);
+            app.Stage.ShowRecording(state == State.Recording, T(state == State.Recording ? "rec.lamp" : "rec.lamp.off"));
             Pointer();
             if (!Open) return;
             string now = state == State.Recording && Position < 0 ? app.Text.Format("rec.count", Math.Max(1, Math.Ceiling(-Position / song.BeatSeconds)))
@@ -266,6 +327,34 @@ namespace SymphonyVR.Runtime
             grid.SetVerticesDirty();
         }
 
+        // Во время прослушивания палочки на сцене повторяют записанные удары.
+        private void PlayAlong()
+        {
+            List<StudioHit> hits = song.Tracks.Where(t => t.IsDrums && song.Audible(t)).SelectMany(t => t.Hits).OrderBy(h => h.Time).ToList();
+            for (; playedTo < hits.Count && hits[playedTo].Time <= Position; playedTo++) app.Stage.Flash(InstrumentIds.All[hits[playedTo].Step], hits[playedTo].Velocity);
+        }
+
+        /// <summary>Управление стиком: сверху дорожки, ниже кнопки. A на дорожке начинает запись, B останавливает или выходит.</summary>
+        public void Steer(int step, int side, bool confirm, bool back)
+        {
+            if (state == State.Loading) return;
+            if (Performing) { if (back) { if (state == State.Recording) FinishTake(); else Stop(); } return; } // A при игре легко задеть
+            if (back) { Exit(); return; }
+            int at = buttons.Focus;
+            if (at < 0)
+            {
+                if (step > 0 && track == song.Tracks.Count - 1) buttons.Focus = 0;
+                else track = Mathf.Clamp(track + step, 0, song.Tracks.Count - 1);
+                if (side != 0) Voice(side);
+                if (confirm) Record();
+                return;
+            }
+            if (step != 0) at += step * ButtonRow.PerRow;
+            else if (side != 0) at = at / ButtonRow.PerRow * ButtonRow.PerRow + (at + side + ButtonRow.PerRow) % ButtonRow.PerRow;
+            buttons.Focus = at < 0 ? -1 : Math.Min(at, buttons.Count - 1);
+            if (confirm) buttons.Press();
+        }
+
         private void HandleKeys()
         {
             Keyboard k = Keyboard.current;
@@ -278,6 +367,7 @@ namespace SymphonyVR.Runtime
             }
             if (k.spaceKey.wasPressedThisFrame) Listen();
             if (k.enterKey.wasPressedThisFrame) Record();
+            if (k.pKey.wasPressedThisFrame && !Performing) { Perform(); return; }
             if (k.escapeKey.wasPressedThisFrame) { Exit(); return; }
             if (state == State.Recording || state == State.Loading) return;
             if (app.Desktop.MenuStep != 0) track = (track + app.Desktop.MenuStep + song.Tracks.Count) % song.Tracks.Count;
@@ -288,12 +378,12 @@ namespace SymphonyVR.Runtime
         {
             Mouse mouse = Mouse.current;
             buttons.Refresh();
-            if (mouse == null) return;
+            if (mouse == null || headset || Performing) return;
             RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)transform, mouse.position.ReadValue(), null, out Vector2 p);
             bool click = mouse.leftButton.wasPressedThisFrame, right = mouse.rightButton.wasPressedThisFrame;
             if (state == State.Loading) click = right = false;
             if (buttons.Tick(p, click) || !(click || right)) return;
-            int row = Mathf.FloorToInt((Top - p.y) / RowHeight);
+            int row = Mathf.FloorToInt((top - p.y) / rowHeight);
             if (row < 0 || row >= song.Tracks.Count || p.x < -620 || p.x > Right || state == State.Recording) return;
             // Щелчок по выбранной дорожке слева отключает её, правая кнопка оставляет только её.
             if (p.x < Left && (right || row == track)) Edit(() => { StudioTrack t = song.Tracks[row]; if (right) t.Solo = !t.Solo; else t.Muted = !t.Muted; });
@@ -303,21 +393,21 @@ namespace SymphonyVR.Runtime
         private void Draw(VertexHelper vh)
         {
             if (song == null) return;
-            float bottom = Top - RowHeight * Recording.MaxTracks, perSecond = (Right - Left) / (float)song.Length;
+            float bottom = top - rowHeight * Recording.MaxTracks, gap = strip ? 1 : 3, perSecond = (Right - Left) / (float)song.Length;
             int skip = song.Bars > 16 ? 2 : 1;
             for (int i = 0; i < Recording.MaxTracks; i++)
             {
-                float y = Top - i * RowHeight;
+                float y = top - i * rowHeight;
                 bool there = i < song.Tracks.Count;
-                Timeline.Quad(vh, -620, y - RowHeight + 3, Right, y, new Color(1, 1, 1, !there ? 0.015f : i == track ? 0.12f : 0.05f));
-                if (there) Timeline.Quad(vh, -620, y - RowHeight + 3, -614, y, TrackColors[i]);
+                Timeline.Quad(vh, -620, y - rowHeight + gap, Right, y, new Color(1, 1, 1, !there ? 0.015f : i == track ? 0.12f : 0.05f));
+                if (there) Timeline.Quad(vh, -620, y - rowHeight + gap, -614, y, TrackColors[i]);
             }
             for (int b = 0; b <= song.Bars * song.BeatsPerBar; b++)
             {
                 bool bar = b % song.BeatsPerBar == 0;
                 if (!bar && song.Bars > 8) continue;
                 float x = Left + b * (float)song.BeatSeconds * perSecond;
-                Timeline.Quad(vh, x, bottom + 3, x + (bar ? 2 : 1), Top, new Color(1, 1, 1, bar && b / song.BeatsPerBar % skip == 0 ? 0.2f : 0.06f));
+                Timeline.Quad(vh, x, bottom + gap, x + (bar ? 2 : 1), top, new Color(1, 1, 1, bar && b / song.BeatsPerBar % skip == 0 ? 0.2f : 0.06f));
             }
             for (int i = 0; i < song.Tracks.Count; i++)
             {
@@ -330,13 +420,13 @@ namespace SymphonyVR.Runtime
             if (state == State.Playing || state == State.Recording)
             {
                 float x = Left + Mathf.Clamp((float)Position, 0, (float)song.Length) * perSecond;
-                Timeline.Quad(vh, x - 1, bottom, x + 2, Top + 6, state == State.Recording ? new Color(1, 0.3f, 0.3f) : new Color(0.3f, 0.85f, 1));
+                Timeline.Quad(vh, x - 1, bottom, x + 2, top + 4, state == State.Recording ? new Color(1, 0.3f, 0.3f) : new Color(0.3f, 0.85f, 1));
             }
 
             void Mark(int row, StudioHit h, Color color)
             {
-                float x = Left + (float)h.Time * perSecond, y = Top - row * RowHeight - RowHeight + 7 + h.Step * 5.4f;
-                Timeline.Quad(vh, x, y, x + 5 + (float)h.Velocity * 3, y + 4.4f, color);
+                float x = Left + (float)h.Time * perSecond, one = (rowHeight - gap - 2) / 7, y = top - (row + 1) * rowHeight + gap + 1 + h.Step * one;
+                Timeline.Quad(vh, x, y, x + 5 + (float)h.Velocity * 3, y + one * 0.85f, color);
             }
         }
     }

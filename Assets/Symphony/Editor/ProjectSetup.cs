@@ -40,6 +40,7 @@ namespace SymphonyVR.EditorTools
             EnsureScene();
             ConfigurePlayer();
             ConfigureXr(BuildTargetGroup.Android);
+            ConfigureXr(BuildTargetGroup.Standalone);
             AssetDatabase.SaveAssets();
             List<string> problems = Validate();
             if (problems.Count == 0) Debug.Log("Symphony: проект настроен, проверка пройдена.");
@@ -218,6 +219,15 @@ namespace SymphonyVR.EditorTools
             OpenXRSettings settings = OpenXRSettings.GetSettingsForBuildTargetGroup(group);
             if (settings == null) return; // Validate сообщит о проблеме
             Enable(settings.GetFeature<OculusTouchControllerProfile>());
+            if (group == BuildTargetGroup.Standalone)
+            {
+                // На Windows XR включает сама игра по ключу -vr.
+                all.SettingsForBuildTarget(group).InitManagerOnStart = false;
+                EditorUtility.SetDirty(all.SettingsForBuildTarget(group));
+                Enable(settings.GetFeature<ValveIndexControllerProfile>());
+                EditorUtility.SetDirty(settings);
+                return;
+            }
             Enable(settings.GetFeature<MetaQuestFeature>());
             EditorUtility.SetDirty(settings);
         }

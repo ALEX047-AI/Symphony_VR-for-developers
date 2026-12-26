@@ -69,6 +69,7 @@ namespace SymphonyVR.Runtime
             if (part.StartsWith("net")) { yield return Net(part == "nethost"); Finish(); yield break; }
             if (part == "create") { yield return Create(); Finish(); yield break; }
             if (part == "input") { yield return RealInput(); Finish(); yield break; }
+            if (part == "headset") { yield return InHeadset(); Finish(); yield break; }
             if (part == "look") { yield return Look(); Finish(); yield break; }
             yield return Shot("01-menu");
             yield return Choose("menu.play");
@@ -301,7 +302,27 @@ namespace SymphonyVR.Runtime
             yield return Tap(Key.Space);
             r.Save();
             r.Export();
+            // Управление стиком: вниз до кнопок, вправо, обратно к дорожкам и запись.
+            r.Steer(-9, 0, false, false);
+            for (int i = 0; i < r.Song.Tracks.Count; i++) r.Steer(1, 0, false, false);
+            r.Steer(0, 1, false, false);
+            yield return Shot("44-steer");
+            r.Steer(0, 0, true, false);
+            yield return WaitFor(() => r.IsPlaying, 15);
+            r.Steer(0, 0, false, true);
+            Check(!r.IsPlaying && r.Open, "Стик не остановил прослушивание.");
             r.Map();
+            string first = r.Song.MapId;
+            r.Perform();
+            Check(!r.Open && r.Song.MapId == first, "Повторная карта легла рядом с прежней.");
+            yield return WaitFor(() => app.IsPlaying, 20);
+            Check(app.CurrentMap.TrackId == first && app.CurrentMap.Notes.Count > 10, "Своя запись не играется.");
+            yield return Play(false, 4);
+            yield return Shot("44-own-song");
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+            yield return WaitFor(() => r.Open, 5);
+            Check(r.Open, "После игры студия не открылась.");
             string folder = Path.Combine(SymphonyApp.DataFolder, "Recordings");
             Check(Directory.GetFiles(folder, "*.json").Length == 1 && Directory.GetFiles(folder, "*.wav").Length == 1, "Запись не сохранена.");
             Check(app.Library.Load().Any(t => t.Map.Title == r.Song.Title && t.Map.Notes.Count > 10), "Запись не стала картой.");
@@ -311,6 +332,49 @@ namespace SymphonyVR.Runtime
         }
 
         /// <summary>Урок, свободная игра с записью, площадки, редактор от файла до сохранённой карты, мастерская ритмов.</summary>
+        /// <summary>
+        /// Запуск с ключом -vr. Настоящий шлем не нужен: тестовая сборка включает имитацию OpenXR от Unity.
+        /// Проверяет запуск, меню в пространстве и студию, но не удобство, вибрацию и плавность.
+        /// </summary>
+        private IEnumerator InHeadset()
+        {
+            Check(app.Hands.HeadsetActive, "Режим шлема не включился.");
+            yield return WaitFor(() => app.Hands.HeadTracked, 10);
+            Check(app.Hands.HeadTracked, "Нет положения головы.");
+            yield return Shot("50-menu");
+            yield return Choose("menu.play");
+            yield return Tap(Key.Enter);
+            yield return Tap(Key.Enter);
+            yield return WaitFor(() => app.IsPlaying, 20);
+            yield return Play(false, 6);
+            yield return Shot("51-game");
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+            app.ShowMain();
+            yield return Choose("menu.create");
+            yield return Shot("52-recordings");
+            yield return Choose("rec.new");
+            yield return Choose("rec.template.rock");
+            RecorderView r = app.Recorder;
+            yield return WaitFor(() => r.Open, 10);
+            Check(r.Open, "Студия в шлеме не открылась.");
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return Shot("53-studio");
+            r.Steer(0, 0, true, false);
+            yield return WaitFor(() => r.IsRecording, 15);
+            Check(r.IsRecording, "Запись в шлеме не началась.");
+            yield return Shot("54-recording");
+            yield return new WaitForSecondsRealtime(2);
+            r.Steer(0, 0, false, true);
+            Check(!r.IsRecording && r.Open, "Кнопка B не остановила запись.");
+            r.Steer(0, 0, false, true);
+            Check(!r.Open, "Кнопка B не закрыла студию.");
+            app.ShowMain();
+            yield return Choose("menu.diagnostics");
+            yield return new WaitForSecondsRealtime(2);
+            yield return Shot("55-check");
+        }
+
         private IEnumerator Create()
         {
             yield return Choose("menu.training");

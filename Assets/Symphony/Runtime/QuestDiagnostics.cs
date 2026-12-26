@@ -57,7 +57,8 @@ namespace SymphonyVR.Runtime
             try { File.WriteAllText(path, report.Write()); File.WriteAllText(Path.ChangeExtension(path, ".txt"), report.WriteText()); }
             catch (IOException ex) { location = ex.Message; }
             int passed = DiagnosticReport.CheckIds.Count(id => report.StatusOf(id) == CheckStatus.Passed);
-            done(app.Text.Format("diag.done", passed, DiagnosticReport.CheckIds.Count, location));
+            string rest = string.Join(", ", DiagnosticReport.CheckIds.Where(id => report.StatusOf(id) != CheckStatus.Passed).Select(id => app.Text["check." + id]));
+            done(app.Text.Format("diag.done", passed, DiagnosticReport.CheckIds.Count, location) + (rest.Length > 0 ? "\n\n" + app.Text.Format("diag.rest", rest) : ""));
         }
 
         private void DescribeEnvironment()
@@ -73,6 +74,7 @@ namespace SymphonyVR.Runtime
             report.Environment["gpu"] = SystemInfo.graphicsDeviceName;
             report.Environment["xr"] = XRSettings.loadedDeviceName;
             report.Environment["refreshRate"] = DisplayRefreshRate().ToString("F1", CultureInfo.InvariantCulture);
+            report.Environment["origin"] = Headset.Origin;
             report.Environment["audio"] = audio.sampleRate + " Гц, буфер " + audio.dspBufferSize;
             report.Environment["utc"] = DateTime.UtcNow.ToString("s", CultureInfo.InvariantCulture);
         }
