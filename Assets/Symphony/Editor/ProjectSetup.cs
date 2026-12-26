@@ -169,6 +169,8 @@ namespace SymphonyVR.EditorTools
             PlayerSettings.bundleVersion = File.ReadAllText("VERSION.txt").Trim();
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.runInBackground = false;
+            PlayerSettings.resizableWindow = true;
+            SetInput();
             PlayerSettings.SplashScreen.show = false; // первым игрок видит знак проекта
             var android = UnityEditor.Build.NamedBuildTarget.Android;
             PlayerSettings.SetApplicationIdentifier(android, PackageId);
@@ -177,6 +179,24 @@ namespace SymphonyVR.EditorTools
             PlayerSettings.Android.minSdkVersion = (AndroidSdkVersions)32; // Quest 3 использует Android 12L и новее
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan });
+        }
+
+        private const int NewInput = 1; // 0 — старый Input Manager, 1 — Input System, 2 — оба
+
+        // При старом вводе сборка запускается, но не получает ни клавиш, ни мыши: игра читает только Input System.
+        private static SerializedProperty InputHandler(out SerializedObject settings)
+        {
+            settings = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0]);
+            return settings.FindProperty("activeInputHandler");
+        }
+
+        private static void SetInput()
+        {
+            SerializedProperty handler = InputHandler(out SerializedObject settings);
+            if (handler.intValue == NewInput) return;
+            handler.intValue = NewInput;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            Debug.LogWarning("Symphony: включён Input System. Перезапустите редактор, чтобы изменение подействовало.");
         }
 
         private static void ConfigureXr(BuildTargetGroup group)
@@ -223,6 +243,7 @@ namespace SymphonyVR.EditorTools
             if (GraphicsSettings.defaultRenderPipeline == null) problems.Add("Не назначен URP.");
             if (AssetDatabase.LoadAssetAtPath<Material>(MaterialPath) == null) problems.Add("Нет материала SymphonySurface.");
             if (AssetDatabase.LoadAssetAtPath<Material>(GlowPath) == null) problems.Add("Нет материала SymphonyGlow.");
+            if (InputHandler(out _).intValue != NewInput) problems.Add("Выключен Input System: сборка не получит клавиатуру и мышь.");
             if (!File.Exists(ScenePath)) problems.Add("Нет сцены " + ScenePath);
             if (EditorBuildSettings.scenes.All(s => s.path != ScenePath || !s.enabled)) problems.Add("Сцена не включена в сборку.");
             foreach (string language in new[] { "ru", "en" })
