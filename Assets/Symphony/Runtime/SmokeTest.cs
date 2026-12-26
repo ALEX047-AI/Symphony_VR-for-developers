@@ -242,6 +242,7 @@ namespace SymphonyVR.Runtime
             Check(app.Profile.Wardrobe.Equipped(kind).Id == id, "Предмет не поставлен: " + id);
             app.ShowMain();
             yield return Choose("menu.free");
+            if (id == "orchestra") app.Stage.ShowVenue("hall", false); // оркестр во фраках виден лучше на светлой сцене
             yield return new WaitForSecondsRealtime(1);
             yield return Shot("39-stage-" + id);
         }

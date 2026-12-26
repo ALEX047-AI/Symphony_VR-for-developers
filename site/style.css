@@ -75,6 +75,7 @@ section:not(.hero) { padding: clamp(56px, 8vw, 110px) clamp(16px, 4vw, 56px) 0; 
 
 figure { position: relative; border-radius: 18px; overflow: hidden; background: var(--panel); }
 figure img { width: 100%; }
+.wide + .wide { margin-top: 20px; }
 figcaption { padding: 18px 22px 22px; display: grid; gap: 4px; }
 figcaption b { font-size: 1.25rem; }
 figcaption span { color: var(--muted); max-width: 46em; }
