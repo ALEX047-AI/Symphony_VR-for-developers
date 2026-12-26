@@ -14,6 +14,7 @@ namespace SymphonyVR.Runtime
         /// <summary>Настройки одной площадки. Haze.a — плотность дымки на метр.</summary>
         private sealed class Mood
         {
+            public Mood With(Color a, Color b) { var copy = (Mood)MemberwiseClone(); copy.Accent = a; copy.Accent2 = b; return copy; }
             public Color Accent, Accent2, Sky, Ground, Haze, Key;
             public float KeyPower, SidePower, Bloom, Exposure, Mirror;
         }
@@ -28,6 +29,7 @@ namespace SymphonyVR.Runtime
         private readonly Material surface, glow;
         private readonly Dictionary<Finish, Material> materials = new Dictionary<Finish, Material>();
         private Mood mood = Moods["arena"];
+        private Gear light;
         private Cubemap cube;
         private Volume volume;
         private Bloom bloom;
@@ -82,9 +84,28 @@ namespace SymphonyVR.Runtime
             Surface(Finish.Glow).SetColor(Emission, mood.Accent * light);
         }
 
+        /// <summary>Красит установку выбранными предметами. Возвращает true, если сменился свет и площадку надо осветить заново.</summary>
+        public bool Dress(Gear drums, Gear cymbals, Gear lamps)
+        {
+            Paint(Surface(Finish.Shell), drums);
+            Paint(Surface(Finish.Cymbal), cymbals);
+            if (light == lamps) return false;
+            light = lamps;
+            return true;
+        }
+
+        public static void Paint(Material material, Gear gear)
+        {
+            material.SetColor(BaseColor, gear.Color.ToColor());
+            material.SetFloat("_Metallic", (float)gear.Metallic);
+            material.SetFloat("_Smoothness", (float)gear.Smoothness);
+            material.SetFloat("_Kind", gear.Pattern);
+        }
+
         public void Apply(string venue)
         {
             mood = Moods[venue];
+            if (light != null && light.Palette.Length == 2) mood = mood.With(light.Palette[0].ToColor(), light.Palette[1].ToColor());
             Shader.SetGlobalColor("_StageSky", mood.Sky);
             Shader.SetGlobalColor("_StageGround", mood.Ground);
             Shader.SetGlobalColor("_StageHaze", mood.Haze);

@@ -16,14 +16,15 @@ namespace SymphonyVR.Core
             return Part(name, finish, from, MeshData.Capsule(way.Length, r0, r1, segments), way, tint);
         }
 
-        public static List<ModelPart> Kit(IEnumerable<StrikePad> pads)
+        /// <param name="depth">Множитель глубины корпусов: у электронных пэдов они плоские.</param>
+        public static List<ModelPart> Kit(IEnumerable<StrikePad> pads, double depth = 1)
         {
             var parts = new List<ModelPart>();
             foreach (StrikePad p in pads)
             {
                 bool cymbal = InstrumentIds.IsCymbal(p.Instrument);
-                if (cymbal) AddCymbal(parts, p); else AddDrum(parts, p);
-                AddStand(parts, p, cymbal);
+                if (cymbal) AddCymbal(parts, p); else AddDrum(parts, p, depth);
+                AddStand(parts, p, cymbal, depth);
             }
             AddBassDrum(parts);
             return parts;
@@ -32,9 +33,9 @@ namespace SymphonyVR.Core
         /// <summary>Глубина корпуса, м: у напольного тома она больше радиуса.</summary>
         private static double Depth(string instrument) => instrument == InstrumentIds.Floor ? 0.3 : instrument == InstrumentIds.Tom ? 0.2 : instrument == InstrumentIds.Snare ? 0.14 : 0.08;
 
-        private static void AddDrum(List<ModelPart> parts, StrikePad p)
+        private static void AddDrum(List<ModelPart> parts, StrikePad p, double deep)
         {
-            double r = p.Radius, depth = Depth(p.Instrument);
+            double r = p.Radius, depth = Depth(p.Instrument) * deep;
             var frame = new ModelPart { Up = p.Normal, Position = p.Center };
             void Add(string name, MeshData mesh, Finish finish) => parts.Add(new ModelPart
                 { Name = p.Instrument + "-" + name, Instrument = p.Instrument, Mesh = mesh, Finish = finish, Up = p.Normal, Position = p.Center });
@@ -77,9 +78,9 @@ namespace SymphonyVR.Core
         }
 
         /// <summary>Стойка до пола: две трубы, зажим, тренога из сдвоенных планок и резиновые ножки.</summary>
-        private static void AddStand(List<ModelPart> parts, StrikePad p, bool cymbal)
+        private static void AddStand(List<ModelPart> parts, StrikePad p, bool cymbal, double deep)
         {
-            double top = p.Center.Y - (cymbal ? 0.03 : Depth(p.Instrument) + 0.01), joint = top * 0.56;
+            double top = p.Center.Y - (cymbal ? 0.03 : Depth(p.Instrument) * deep + 0.01), joint = top * 0.56;
             var foot = new Vec3(p.Center.X, 0, p.Center.Z);
             string id = p.Instrument;
             parts.Add(Tube(id + "-stand", Finish.Metal, foot + new Vec3(0, 0.05, 0), foot + new Vec3(0, joint, 0), 0.0135, 0.0135, 16));
@@ -104,7 +105,7 @@ namespace SymphonyVR.Core
             {
                 double a = Math.PI * 2 * i / 3 + 0.2;
                 var frame = new ModelPart { Up = p.Normal, Position = p.Center };
-                double depth = Depth(id);
+                double depth = Depth(id) * deep;
                 parts.Add(Tube(id + "-basket", Finish.Metal, foot + new Vec3(0, top - 0.03, 0), frame.ToWorld(new Vec3(Math.Cos(a) * p.Radius * 0.99, -depth - 0.006, Math.Sin(a) * p.Radius * 0.99)), 0.006, 0.006, 8));
             }
         }

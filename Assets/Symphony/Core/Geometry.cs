@@ -243,11 +243,11 @@ namespace SymphonyVR.Core
     /// <summary>Установка и сцена. Игрок находится в начале координат и смотрит вдоль +Z, метры.</summary>
     public static partial class StageModel
     {
-        public static List<StrikePad> Pads(bool leftHanded = false, double heightOffset = 0, double distance = 0, double scale = 1)
+        public static List<StrikePad> Pads(bool leftHanded = false, double heightOffset = 0, double distance = 0, double scale = 1, double drumSize = 1)
         {
             double m = leftHanded ? -1 : 1;
             StrikePad Pad(string id, double x, double y, double z, double tiltX, double tiltZ, double r) =>
-                new StrikePad(id, new Vec3(x * m * scale, y + heightOffset, z * scale + distance), new Vec3(tiltX * m, 1, tiltZ), r * scale);
+                new StrikePad(id, new Vec3(x * m * scale, y + heightOffset, z * scale + distance), new Vec3(tiltX * m, 1, tiltZ), r * scale * (InstrumentIds.IsCymbal(id) ? 1 : drumSize));
             return new List<StrikePad>
             {
                 Pad(InstrumentIds.Kick, 0.42, 0.66, 0.44, -0.12, -0.15, 0.17),

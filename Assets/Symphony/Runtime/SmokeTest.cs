@@ -13,7 +13,7 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|look|input. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|look|input. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Часть input шлёт настоящие нажатия Windows: только она замечает, что сборка не слышит клавиатуру и мышь.
@@ -64,6 +64,7 @@ namespace SymphonyVR.Runtime
             int at = Array.IndexOf(args, "-part");
             part = at >= 0 && at + 1 < args.Length ? args[at + 1] : "song";
             if (part == "modes") { yield return Modes(); Finish(); yield break; }
+            if (part == "shop") { yield return Store(); Finish(); yield break; }
             if (part == "create") { yield return Create(); Finish(); yield break; }
             if (part == "input") { yield return RealInput(); Finish(); yield break; }
             if (part == "look") { yield return Look(); Finish(); yield break; }
@@ -186,6 +187,53 @@ namespace SymphonyVR.Runtime
             yield return Shot("21-concert-plan");
             yield return Tap(Key.Enter);
             yield return Shot("22-concert-item");
+        }
+
+        /// <summary>Магазин: пробный премиум, примерка каждого вида, покупка и купленная установка на сцене.</summary>
+        private IEnumerator Store()
+        {
+            app.ShowMain();
+            yield return Choose("menu.shop");
+            yield return Shot("36-shop");
+            yield return Choose("premium");
+            yield return Choose("premium.try");
+            yield return Shot("37-checkout");
+            yield return Choose("premium.confirm");
+            Check(app.Profile.Wardrobe.Premium, "Пробный премиум не включился.");
+            yield return Tap(Key.Enter);
+            foreach (string kind in Shop.Kinds)
+            {
+                yield return Choose("shop." + kind);
+                yield return Tap(Key.DownArrow);
+                yield return Shot("38-" + kind + "-1");
+                yield return Tap(Key.DownArrow);
+                yield return Tap(Key.DownArrow);
+                yield return Shot("38-" + kind + "-3");
+                yield return Tap(Key.Escape);
+            }
+            int before = app.Profile.Wardrobe.Coins;
+            yield return Choose("shop.sticks");
+            yield return Tap(Key.DownArrow);
+            yield return Tap(Key.Enter);
+            yield return Choose("yes");
+            Check(app.Profile.Wardrobe.Equipped("sticks").Id == "black" && app.Profile.Wardrobe.Coins == before - Shop.Find("sticks", "black").Price, "Покупка палочек не прошла.");
+            foreach (string id in new[] { "electro", "gold" })
+            {
+                app.Profile.Wardrobe.Add(700);
+                app.ShowMain();
+                yield return Choose("menu.shop");
+                yield return Choose("shop.drums");
+                List<Gear> shelf = Shop.Of("drums").ToList();
+                int from = shelf.IndexOf(app.Profile.Wardrobe.Equipped("drums")), to = shelf.FindIndex(g => g.Id == id);
+                for (int i = from; i < to; i++) yield return Tap(Key.DownArrow);
+                yield return Tap(Key.Enter);
+                if (id == "electro") yield return Choose("yes");
+                Check(app.Profile.Wardrobe.Equipped("drums").Id == id, "Комплект не поставлен: " + id);
+                app.ShowMain();
+                yield return Choose("menu.free");
+                yield return new WaitForSecondsRealtime(1);
+                yield return Shot("39-stage-" + id);
+            }
         }
 
         /// <summary>Урок, свободная игра с записью, площадки, редактор от файла до сохранённой карты, мастерская ритмов.</summary>

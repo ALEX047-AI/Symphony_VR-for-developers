@@ -9,17 +9,38 @@ namespace SymphonyVR.Core
     {
         public const int SampleRate = 44100;
 
-        public static float[] Drum(string instrument)
+        public static float[] Drum(string instrument) => Drum(instrument, null);
+
+        /// <param name="gear">Купленный комплект барабанов или тарелок: меняет высоту, длительность и долю шума.</param>
+        public static float[] Drum(string instrument, Gear gear)
+        {
+            double tune = gear?.Tune ?? 1, hold = gear?.Length ?? 1, noise = gear?.Noise ?? 1;
+            if (gear != null && gear.Electric) return Electronic(instrument, tune, hold);
+            switch (instrument)
+            {
+                case InstrumentIds.Kick: return Render(0.45 * hold, 1, (t, n) => Sweep(t, 48 * tune, 150, 28) * Math.Exp(-t * 9 / hold) + n * 0.25 * noise * Math.Exp(-t * 220));
+                case InstrumentIds.Snare: return Render(0.32 * hold, 2, (t, n) => Sweep(t, 185 * tune, 60, 40) * 0.55 * Math.Exp(-t * 22 / hold) + n * 0.7 * noise * Math.Exp(-t * 17 / hold));
+                case InstrumentIds.Tom: return Render(0.55 * hold, 3, (t, n) => Sweep(t, 98 * tune, 60, 16) * Math.Exp(-t * 7 / hold) + n * 0.12 * noise * Math.Exp(-t * 90));
+                case InstrumentIds.Floor: return Render(0.8 * hold, 10, (t, n) => Sweep(t, 66 * tune, 48, 13) * Math.Exp(-t * 4.8 / hold) + n * 0.1 * noise * Math.Exp(-t * 80));
+                case InstrumentIds.Ride: return HighPass(Render(1.6 * hold, 11, (t, n) => Metal(t * 0.83 * tune) * (0.55 * Math.Exp(-t * 16) + 0.3 * Math.Exp(-t * 2.6 / hold)) + n * 0.12 * Math.Exp(-t * 3 / hold) + Math.Sin(2 * Math.PI * 3120 * tune * t) * 0.4 * Math.Exp(-t * 9)));
+                case InstrumentIds.HiHat: return HighPass(Render(0.14 * hold, 4, (t, n) => (n * 0.7 + Metal(t * tune) * 0.4) * Math.Exp(-t * 38 / hold)));
+                case InstrumentIds.Crash: return HighPass(Render(1.8 * hold, 5, (t, n) => (n * 0.6 + Metal(t * 0.7 * tune) * 0.45) * Math.Exp(-t * 2.6 / hold)));
+                default: throw new ArgumentException("Нет звука для инструмента " + instrument);
+            }
+        }
+
+        // Электронная установка: чистые тоны с быстрым падением высоты и короткий шум.
+        private static float[] Electronic(string instrument, double tune, double hold)
         {
             switch (instrument)
             {
-                case InstrumentIds.Kick: return Render(0.45, 1, (t, n) => Sweep(t, 48, 150, 28) * Math.Exp(-t * 9) + n * 0.25 * Math.Exp(-t * 220));
-                case InstrumentIds.Snare: return Render(0.32, 2, (t, n) => Sweep(t, 185, 60, 40) * 0.55 * Math.Exp(-t * 22) + n * 0.7 * Math.Exp(-t * 17));
-                case InstrumentIds.Tom: return Render(0.55, 3, (t, n) => Sweep(t, 98, 60, 16) * Math.Exp(-t * 7) + n * 0.12 * Math.Exp(-t * 90));
-                case InstrumentIds.Floor: return Render(0.8, 10, (t, n) => Sweep(t, 66, 48, 13) * Math.Exp(-t * 4.8) + n * 0.1 * Math.Exp(-t * 80));
-                case InstrumentIds.Ride: return HighPass(Render(1.6, 11, (t, n) => Metal(t * 0.83) * (0.55 * Math.Exp(-t * 16) + 0.3 * Math.Exp(-t * 2.6)) + n * 0.12 * Math.Exp(-t * 3) + Math.Sin(2 * Math.PI * 3120 * t) * 0.4 * Math.Exp(-t * 9)));
-                case InstrumentIds.HiHat: return HighPass(Render(0.14, 4, (t, n) => (n * 0.7 + Metal(t) * 0.4) * Math.Exp(-t * 38)));
-                case InstrumentIds.Crash: return HighPass(Render(1.8, 5, (t, n) => (n * 0.6 + Metal(t * 0.7) * 0.45) * Math.Exp(-t * 2.6)));
+                case InstrumentIds.Kick: return Render(0.7 * hold, 21, (t, n) => Sweep(t, 43 * tune, 210, 32) * Math.Exp(-t * 5.5 / hold));
+                case InstrumentIds.Snare: return Render(0.26 * hold, 22, (t, n) => (Math.Sin(2 * Math.PI * 196 * tune * t) + Math.Sin(2 * Math.PI * 332 * tune * t)) * 0.3 * Math.Exp(-t * 30 / hold) + n * 0.6 * Math.Exp(-t * 20 / hold));
+                case InstrumentIds.Tom: return Render(0.5 * hold, 23, (t, n) => Sweep(t, 120 * tune, 180, 11) * Math.Exp(-t * 8 / hold));
+                case InstrumentIds.Floor: return Render(0.65 * hold, 24, (t, n) => Sweep(t, 74 * tune, 130, 10) * Math.Exp(-t * 6.5 / hold));
+                case InstrumentIds.HiHat: return HighPass(Render(0.12 * hold, 25, (t, n) => Metal(t * tune) * Math.Exp(-t * 42 / hold)));
+                case InstrumentIds.Ride: return HighPass(Render(0.9 * hold, 26, (t, n) => Metal(t * 0.6 * tune) * Math.Exp(-t * 7 / hold)));
+                case InstrumentIds.Crash: return HighPass(Render(1.7 * hold, 27, (t, n) => (n * 0.5 + Metal(t * 0.9 * tune) * 0.6) * Math.Exp(-t * 3.4 / hold)));
                 default: throw new ArgumentException("Нет звука для инструмента " + instrument);
             }
         }

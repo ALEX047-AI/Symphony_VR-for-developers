@@ -48,7 +48,7 @@ namespace SymphonyVR.Runtime
         public bool IsTracked(int hand) => hands[hand].Tracked;
         public Vector3 HeadPosition => cameraTransform.localPosition;
 
-        public void Build(Transform cameraRoot, List<StrikePad> pads)
+        public void Build(Transform cameraRoot, List<StrikePad> pads, Material wood)
         {
             cameraTransform = cameraRoot;
             foreach (Hand hand in hands)
@@ -57,9 +57,9 @@ namespace SymphonyVR.Runtime
                 if (hand.Stick != null) continue;
                 var stick = new GameObject(hand.Node + " stick");
                 stick.transform.SetParent(transform, false);
-                var part = new ModelPart { Name = "stick", Mesh = StageModel.Stick(), Tint = new Vec3(0.62, 0.42, 0.22) };
+                var part = new ModelPart { Name = "stick", Mesh = StageModel.Stick() };
                 stick.AddComponent<MeshFilter>().sharedMesh = part.ToUnityMesh(Vector3.zero);
-                stick.AddComponent<MeshRenderer>().sharedMaterial = Resources.Load<Material>("SymphonySurface");
+                stick.AddComponent<MeshRenderer>().sharedMaterial = wood;
                 hand.Stick = stick.transform;
                 stick.SetActive(false);
             }

@@ -46,6 +46,7 @@ namespace SymphonyVR.Runtime
         public void ShowMain()
         {
             ClearStage();
+            StopTrying();
             RestoreVenue();
             goBack = null;
             var items = new List<MenuItem>
@@ -54,6 +55,7 @@ namespace SymphonyVR.Runtime
                 Item("menu.composer", ShowComposer), Item("menu.concert", ShowConcert), Item("menu.rival", ShowRivals), Item("menu.free", StartFreePlay)
             };
             if (!Application.isMobilePlatform && !Hands.HeadsetActive) items.Add(Item("menu.create", ShowCreate));
+            items.Add(Item("menu.shop", ShowShop));
             items.Add(Item("menu.progress", ShowProgressScreen));
             items.Add(Item("menu.settings", ShowSettings));
             items.Add(Item("menu.about", () => { ShowInfo("menu.about", Text.Format("about", Application.version), ShowMain); Screen.ShowPicture(Logo, ""); }));

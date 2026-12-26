@@ -138,8 +138,9 @@ namespace SymphonyVR.Runtime
             View.allowMSAA = !Profile.LowQuality;
             Stage.Build(Profile, Hands.HeadsetActive);
             Audio.SetVenue(Stage.VenueId);
+            Audio.SetGear(Profile.Wardrobe.Equipped("drums"), Profile.Wardrobe.Equipped("cymbals"));
             ApplyView();
-            Hands.Build(View.transform, Stage.Pads);
+            Hands.Build(View.transform, Stage.Pads, Stage.StickMaterial);
         }
 
         private void Save()
@@ -409,6 +410,10 @@ namespace SymphonyVR.Runtime
             if (record) text += "\n" + Text["results.record"];
             string extra = current.Completed?.Invoke(r);
             if (!string.IsNullOrEmpty(extra)) text += "\n" + extra;
+            // Монеты дают режимы с зачётом; проверка своей карты в редакторе и дуэт их не приносят.
+            int coins = duo == null && (current.Ranked || current.Completed != null || current.Calls != null) ? Wardrobe.Reward(r, Profile.Wardrobe.Premium) : 0;
+            Profile.Wardrobe.Add(coins);
+            if (coins > 0) text += "\n" + Text.Format("shop.reward", coins, Profile.Wardrobe.Coins);
             awards.AddRange(Profile.UpdateAchievements());
             foreach (string id in awards) text += "\n" + Text.Format("achievement.new", Text["achievement." + id]);
             Save();

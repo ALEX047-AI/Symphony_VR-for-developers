@@ -46,7 +46,7 @@ namespace SymphonyVR.Runtime
             music = CreateSource("Music", 0);
             voices = new AudioSource[Voices];
             for (int i = 0; i < Voices; i++) voices[i] = CreateSource("Voice " + i, 0.6f);
-            foreach (string id in InstrumentIds.All) drums[id] = CreateClip(id, SoundSynth.Drum(id));
+            SetGear(Shop.Of("drums").First(), Shop.Of("cymbals").First());
             // Отзвук площадки слышен только на ударных и зрителях: музыка уже сведена.
             room = gameObject.AddComponent<AudioReverbZone>();
             room.minDistance = 40;
@@ -63,6 +63,20 @@ namespace SymphonyVR.Runtime
             applauseTask = Task.Run(() => SoundSynth.Applause(4.5));
             SetVenue("arena");
             time.Update(AudioSettings.dspTime, Time.realtimeSinceStartupAsDouble);
+        }
+
+        private readonly Dictionary<string, AudioClip> gearClips = new Dictionary<string, AudioClip>();
+
+        /// <summary>Звук выбранной установки. Уже созданные звуки хранятся: примерка в магазине не ждёт синтеза.</summary>
+        public void SetGear(Gear shells, Gear cymbals)
+        {
+            foreach (string id in InstrumentIds.All)
+            {
+                Gear gear = InstrumentIds.IsCymbal(id) ? cymbals : shells;
+                string key = gear.Kind + "/" + gear.Id + "/" + id;
+                if (!gearClips.TryGetValue(key, out AudioClip clip)) gearClips[key] = clip = CreateClip(id, SoundSynth.Drum(id, gear));
+                drums[id] = clip;
+            }
         }
 
         /// <summary>Акустика площадки: арена гулкая, зал тёплый, студия почти сухая.</summary>

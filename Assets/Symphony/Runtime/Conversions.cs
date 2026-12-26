@@ -8,6 +8,7 @@ namespace SymphonyVR.Runtime
     /// <summary>Граница между типами ядра и типами Unity.</summary>
     public static class Conversions
     {
+        public static Color ToColor(this Vec3 v) => new Color((float)v.X, (float)v.Y, (float)v.Z);
         public static Vector3 ToUnity(this Vec3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
         public static Vec3 ToCore(this Vector3 v) => new Vec3(v.x, v.y, v.z);
 

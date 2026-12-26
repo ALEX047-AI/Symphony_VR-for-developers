@@ -14,12 +14,15 @@ namespace SymphonyVR.Runtime
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor"), Emission = Shader.PropertyToID("_EmissionColor");
         private static readonly int GlowColor = Shader.PropertyToID("_Color"), Value = Shader.PropertyToID("_Value"), Scroll = Shader.PropertyToID("_Scroll");
 
-        public static readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>
+        private static readonly Dictionary<string, Color> Classic = new Dictionary<string, Color>
         {
             [InstrumentIds.Kick] = new Color(1f, 0.36f, 0.25f), [InstrumentIds.Snare] = new Color(0.16f, 0.7f, 1f),
             [InstrumentIds.HiHat] = new Color(1f, 0.76f, 0.2f), [InstrumentIds.Tom] = new Color(0.62f, 0.38f, 1f),
             [InstrumentIds.Crash] = new Color(0.3f, 1f, 0.6f), [InstrumentIds.Floor] = new Color(1f, 0.36f, 0.74f), [InstrumentIds.Ride] = new Color(0.78f, 0.9f, 1f)
         };
+
+        /// <summary>Цвета инструментов: обычные или купленный набор.</summary>
+        public static readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>(Classic);
 
         private sealed class PadView
         {
@@ -67,8 +70,12 @@ namespace SymphonyVR.Runtime
         public string VenueId => venueId;
 
         /// <param name="headset">В шлеме палочки держит игрок, а обработка кадра выключена.</param>
-        public void Build(PlayerProfile profile, bool headset = false)
+        /// <param name="tried">Предмет, который примеряют в магазине.</param>
+        public void Build(PlayerProfile profile, bool headset = false, Gear tried = null)
         {
+            Gear Worn(string kind) => tried != null && tried.Kind == kind ? tried : profile.Wardrobe.Equipped(kind);
+            Gear shells = Worn("drums"), colors = Worn("notes");
+            foreach (string id in InstrumentIds.All) Colors[id] = colors.Palette.Length == 0 ? Classic[id] : colors.Palette[InstrumentIds.IndexOf(id)].ToColor();
             block = block ?? new MaterialPropertyBlock();
             if (look == null) Prepare();
             ReducedEffects = profile.ReducedEffects;
@@ -81,23 +88,27 @@ namespace SymphonyVR.Runtime
             scaler.Reset();
             fitPicture = !headset;
             StageLook.SetScale(1);
+            if (look.Dress(shells, Worn("cymbals"), Worn("light")) && venueId != null) look.Apply(venueId);
             ShowVenue(profile.Venue, profile.LowDetail);
             foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
                 if (light.type == LightType.Directional) light.shadows = profile.LowQuality ? LightShadows.None : LightShadows.Soft;
             if (kitRoot != null) Discard(kitRoot);
             padViews.Clear();
-            Pads = StageModel.Pads(profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0), profile.KitDistance, profile.KitScale);
+            Pads = StageModel.Pads(profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0), profile.KitDistance, profile.KitScale, shells.Size);
             kitRoot = Child("Kit", transform);
-            List<ModelPart> parts = StageModel.Kit(Pads);
+            List<ModelPart> parts = StageModel.Kit(Pads, shells.Depth);
             foreach (StrikePad pad in Pads) BuildPad(pad, parts);
             BuildGroup(parts.Where(p => p.Instrument.Length == 0), kitRoot.transform, Vector3.zero);
             while (pool.Count < PoolSize) pool.Add(CreateNote());
+            StageLook.Paint(StickMaterial, Worn("sticks"));
             for (int i = 0; i < 2; i++)
             {
                 if (sticks[i] == null)
                 {
-                    var stick = new ModelPart { Name = "Stick", Mesh = StageModel.Stick(), Finish = Finish.Wood, Tint = new Vec3(2.6, 2.3, 1.9) };
-                    sticks[i] = new StickView { Root = CreatePart(stick, transform, Vector3.zero).transform };
+                    var stick = new ModelPart { Name = "Stick", Mesh = StageModel.Stick(), Finish = Finish.Wood };
+                    Renderer wood = CreatePart(stick, transform, Vector3.zero);
+                    wood.sharedMaterial = StickMaterial;
+                    sticks[i] = new StickView { Root = wood.transform };
                 }
                 float side = i == 0 ? -1 : 1;
                 sticks[i].Rest = new Vector3(side * 0.13f, (float)Pads[1].Center.Y + 0.2f, (float)Pads[1].Center.Z - 0.02f);
@@ -107,9 +118,13 @@ namespace SymphonyVR.Runtime
             }
         }
 
+        /// <summary>Дерево, лак или металл палочек; общий материал для стола и шлема.</summary>
+        public Material StickMaterial { get; private set; }
+
         private void Prepare()
         {
             look = new StageLook();
+            StickMaterial = new Material(look.Surface(Finish.Wood)) { name = "Stick" };
             quad = new Mesh { name = "Quad", vertices = new[] { new Vector3(-1, -1), new Vector3(1, -1), new Vector3(1, 1), new Vector3(-1, 1) }, uv = new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up }, colors = Enumerable.Repeat(Color.white, 4).ToArray(), normals = Enumerable.Repeat(Vector3.back, 4).ToArray(), triangles = new[] { 0, 2, 1, 0, 3, 2 } };
             noteMaterial = new Material(look.Surface(Finish.Shell)) { name = "Note" };
             noteMaterial.SetFloat("_Kind", 0);

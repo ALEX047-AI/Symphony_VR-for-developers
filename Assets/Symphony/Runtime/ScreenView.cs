@@ -14,6 +14,7 @@ namespace SymphonyVR.Runtime
         public Action Run;
         public Action<int> Side;
         public string Icon = "", Note = "", Hint = "";   // значок, подпись справа, пояснение выбранной строки
+        public Action Focus;                             // примерка: вызывается, когда строка стала выбранной
         public Texture Image;                            // обложка вместо значка
         public MenuItem(Func<string> label, Action run, Action<int> side = null) { Label = label; Run = run ?? (() => side(1)); Side = side; }
     }
@@ -45,6 +46,7 @@ namespace SymphonyVR.Runtime
         private readonly List<Tile> tiles = new List<Tile>();
         private RectTransform content, hud;
         private List<MenuItem> items = new List<MenuItem>();
+        private MenuItem focused;
         private int selected, first, visible;
         private float judgementUntil, rowsTop, rowHeight = 46, openedAt, shownScore, countAt;
         private int targetScore;
@@ -464,6 +466,8 @@ namespace SymphonyVR.Runtime
                 row.Fill.color = current ? Color.white : Accent;
             }
             if (hero && items.Count > 0) body.text = items[selected].Hint;
+            MenuItem now = items.Count > 0 ? items[selected] : null;
+            if (focused != now) { focused = now; now?.Focus?.Invoke(); }
             bool scroll = items.Count > visible;
             scrollTrack.gameObject.SetActive(scroll);
             scrollThumb.gameObject.SetActive(scroll);

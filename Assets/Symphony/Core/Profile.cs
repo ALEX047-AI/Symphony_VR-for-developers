@@ -55,6 +55,7 @@ namespace SymphonyVR.Core
         public HashSet<string> Challenges = new HashSet<string>();
         public HashSet<string> Achievements = new HashSet<string>();
         public int BestConcert;
+        public Wardrobe Wardrobe = new Wardrobe();
         public ConcertPlan Concert = ConcertPlan.Default();
         public List<HistoryEntry> History = new List<HistoryEntry>();
         public Dictionary<string, BestResult> Best = new Dictionary<string, BestResult>();
@@ -100,7 +101,7 @@ namespace SymphonyVR.Core
             ["profileVersion"] = CurrentVersion, ["language"] = Language, ["musicVolume"] = MusicVolume, ["drumVolume"] = DrumVolume,
             ["latencyMs"] = LatencyMs, ["masterVolume"] = MasterVolume, ["clickVolume"] = ClickVolume, ["visualOffsetMs"] = VisualOffsetMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
             ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["keyHints"] = KeyHints, ["menuVolume"] = MenuVolume, ["crowdVolume"] = CrowdVolume, ["kitScale"] = KitScale, ["cameraDistance"] = CameraDistance, ["cameraHeight"] = CameraHeight, ["laneLight"] = LaneLight,
-            ["judgements"] = Judgements, ["pauseOnFocusLoss"] = PauseOnFocusLoss, ["frameLimit"] = FrameLimit, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(),
+            ["judgements"] = Judgements, ["pauseOnFocusLoss"] = PauseOnFocusLoss, ["frameLimit"] = FrameLimit, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(), ["wardrobe"] = Wardrobe.Write(),
             ["favorites"] = List(Favorites), ["lessons"] = List(Lessons), ["challenges"] = List(Challenges), ["achievements"] = List(Achievements),
             ["history"] = History.Select(h => (object)new Dictionary<string, object>
                 { ["trackId"] = h.TrackId, ["score"] = h.Score, ["accuracy"] = h.Accuracy, ["meanErrorMs"] = h.MeanErrorMs, ["stdDevMs"] = h.StdDevMs, ["weak"] = h.Weak, ["date"] = h.Date }).ToList(),
@@ -128,6 +129,7 @@ namespace SymphonyVR.Core
                 Judgements = Json.Bool(o, "judgements", true), PauseOnFocusLoss = Json.Bool(o, "pauseOnFocusLoss", true), FrameLimit = FrameLimits.Contains(Json.Int(o, "frameLimit", 0)) ? Json.Int(o, "frameLimit", 0) : 0,
                 Favorites = Set(o, "favorites"), Lessons = Set(o, "lessons"), Challenges = Set(o, "challenges"), Achievements = Set(o, "achievements")
             };
+            if (o.TryGetValue("wardrobe", out object wardrobe) && wardrobe is Dictionary<string, object> bag) p.Wardrobe = Wardrobe.Parse(bag);
             ConcertPlan concert = ConcertPlan.Parse(Json.Arr(o, "concert"));
             if (concert.Items.Count > 0) p.Concert = concert;
             foreach (object item in Json.Arr(o, "history"))
