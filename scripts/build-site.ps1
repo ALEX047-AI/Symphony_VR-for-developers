@@ -23,7 +23,7 @@ foreach ($map in Get-ChildItem $data -Filter *.json | Where-Object Name -ne 'vec
     "Symphony.addSong($(Get-Content $map -Raw), '$(Get-Data "$data/$id.mp3")');" | Set-Content "$Out/songs/$id.js" -Encoding utf8NoBOM
 }
 Convert-Media '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '384x384', '-i', "$data/mark.rgba", '-vf', 'vflip', '-frames:v', '1', "$Out/img/mark.png"
-$drums = foreach ($id in 'kick', 'snare', 'hihat', 'tom', 'crash') { Convert-Media '-i', "$data/drum-$id.wav", '-b:a', '96k', "$data/drum-$id.mp3"; "'$(Get-Data "$data/drum-$id.mp3")'" }
+$drums = foreach ($id in 'kick', 'snare', 'hihat', 'tom', 'crash', 'floor', 'ride') { Convert-Media '-i', "$data/drum-$id.wav", '-b:a', '96k', "$data/drum-$id.mp3"; "'$(Get-Data "$data/drum-$id.mp3")'" }
 "Symphony.drums = [$($drums -join ',')];" | Set-Content "$Out/songs/drums.js" -Encoding utf8NoBOM
 
 $version = (Get-Content "$root/VERSION.txt" -Raw).Trim()

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Symphony VR — ритм-игра с виртуальной ударной установкой</title>
-<meta name="description" content="Symphony VR: сядьте за виртуальную ударную установку. Шесть композиций, композитор, уроки и концерт. Можно сыграть прямо в браузере.">
+<meta name="description" content="Symphony VR: сядьте за виртуальную ударную установку. Классика, народные мелодии, композитор, школа ритма и концерт. Можно сыграть прямо в браузере.">
 <meta property="og:title" content="Symphony VR">
 <meta property="og:description" content="Ритм-игра с виртуальной ударной установкой">
 <meta property="og:image" content="img/arena.jpg">
@@ -40,10 +40,10 @@
 <section id="demo" class="demo">
   <div class="head">
     <h2 data-t="demo.title">Попробуйте прямо здесь</h2>
-    <p data-t="demo.text">Те же композиции, карты и правила оценки, что в программе для Windows. Клавиши A S D F G или касания барабанов.</p>
+    <p data-t="demo.text">Те же композиции, карты и правила оценки, что в программе для Windows. Клавиши A S D F G H J или касания барабанов.</p>
   </div>
   <div class="screen">
-    <canvas id="stage" tabindex="0" aria-label="Игровое поле: пять дорожек и пять барабанов" data-tl="alt.canvas"></canvas>
+    <canvas id="stage" tabindex="0" aria-label="Игровое поле: семь дорожек и семь инструментов" data-tl="alt.canvas"></canvas>
     <div id="hud" hidden>
       <div class="bar"><i id="hudBar"></i></div>
       <div class="numbers"><b id="hudScore">0</b><span id="hudAccuracy"></span></div>
@@ -53,11 +53,17 @@
     <div id="panel" class="over">
       <div class="songs" role="group" aria-label="Композиции" data-tl="demo.songs">
         <button type="button" data-song="first-step"><img src="img/first-step.jpg" alt=""><b data-t="song.first-step">Первый шаг</b><span><span data-t="genre.pop">поп</span>, 90 BPM</span></button>
+        <button type="button" data-song="turkish-march"><img src="img/turkish-march.jpg" alt=""><b data-t="song.turkish-march">Турецкий марш</b><span><span data-t="genre.classic">классика</span>, 116 BPM</span></button>
+        <button type="button" data-song="ode-to-joy"><img src="img/ode-to-joy.jpg" alt=""><b data-t="song.ode-to-joy">Ода к радости</b><span><span data-t="genre.classic">классика</span>, 116 BPM</span></button>
+        <button type="button" data-song="mountain-king"><img src="img/mountain-king.jpg" alt=""><b data-t="song.mountain-king">В пещере горного короля</b><span><span data-t="genre.classic">классика</span>, 112 BPM</span></button>
+        <button type="button" data-song="korobeiniki"><img src="img/korobeiniki.jpg" alt=""><b data-t="song.korobeiniki">Коробейники</b><span><span data-t="genre.folk">народная</span>, 136 BPM</span></button>
+        <button type="button" data-song="kalinka"><img src="img/kalinka.jpg" alt=""><b data-t="song.kalinka">Калинка</b><span><span data-t="genre.folk">народная</span>, 104 BPM</span></button>
         <button type="button" data-song="neon-avenue"><img src="img/neon-avenue.jpg" alt=""><b data-t="song.neon-avenue">Неоновый проспект</b><span><span data-t="genre.synthwave">синтвейв</span>, 120 BPM</span></button>
-        <button type="button" data-song="north-wind"><img src="img/north-wind.jpg" alt=""><b data-t="song.north-wind">Северный ветер</b><span><span data-t="genre.waltz">вальс</span>, 132 BPM</span></button>
         <button type="button" data-song="granite-reef"><img src="img/granite-reef.jpg" alt=""><b data-t="song.granite-reef">Гранитный риф</b><span><span data-t="genre.rock">рок</span>, 140 BPM</span></button>
         <button type="button" data-song="midnight-swing"><img src="img/midnight-swing.jpg" alt=""><b data-t="song.midnight-swing">Полночный свинг</b><span><span data-t="genre.jazz">джаз</span>, 126 BPM</span></button>
-        <button type="button" data-song="hall-at-dawn"><img src="img/hall-at-dawn.jpg" alt=""><b data-t="song.hall-at-dawn">Рассвет над залом</b><span><span data-t="genre.orchestral">оркестр</span>, 76 BPM</span></button>
+        <button type="button" data-song="salty-breeze"><img src="img/salty-breeze.jpg" alt=""><b data-t="song.salty-breeze">Солёный бриз</b><span><span data-t="genre.latin">латино</span>, 124 BPM</span></button>
+        <button type="button" data-song="rain-window"><img src="img/rain-window.jpg" alt=""><b data-t="song.rain-window">Дождь за окном</b><span><span data-t="genre.lofi">лоу-фай</span>, 78 BPM</span></button>
+        <button type="button" data-song="no-brakes"><img src="img/no-brakes.jpg" alt=""><b data-t="song.no-brakes">Без тормозов</b><span><span data-t="genre.synthwave">синтвейв</span>, 172 BPM</span></button>
       </div>
       <div class="start">
         <div class="levels" role="group" aria-label="Сложность" data-tl="demo.level">
@@ -97,9 +103,9 @@
   <div class="head"><h2 data-t="modes.title">Не только сыграть песню</h2></div>
   <ul class="modes">
     <li><h3 data-t="modes.composer">Композитор</h3><p data-t="modes.composer.text">Назовите номер от 0 до 99 999 и стиль, и программа сочинит композицию с партией ударных. Один и тот же номер всегда даёт одну и ту же музыку.</p></li>
-    <li><h3 data-t="modes.training">Обучение</h3><p data-t="modes.training.text">Уроки под метроном, разучивание фрагмента в медленном темпе и план занятий, составленный по вашим ошибкам.</p></li>
-    <li><h3 data-t="modes.echo">Эхо</h3><p data-t="modes.echo.text">Программа играет такт, вы повторяете его на слух. Нот на экране нет.</p></li>
-    <li><h3 data-t="modes.concert">Концерт</h3><p data-t="modes.concert.text">Программа вечера на разных площадках с общим счётом. Состав можно собрать самому.</p></li>
+    <li><h3 data-t="modes.training">Обучение</h3><p data-t="modes.training.text">Двадцать два урока от первого удара до босса-новы с показом, разучивание фрагмента в медленном темпе и план занятий, составленный по вашим ошибкам.</p></li>
+    <li><h3 data-t="modes.echo">Эхо</h3><p data-t="modes.echo.text">Программа играет такт, вы повторяете его на слух. На сцене ничего не подсказывается.</p></li>
+    <li><h3 data-t="modes.concert">Концерт</h3><p data-t="modes.concert.text">Программа вечера на разных площадках с общим счётом. Можно собрать свою или просто послушать.</p></li>
     <li><h3 data-t="modes.rival">Соперник и дуэт</h3><p data-t="modes.rival.text">Дуэль с виртуальным барабанщиком, который подстраивается под вас, или игра вдвоём на одной клавиатуре.</p></li>
     <li><h3 data-t="modes.create">Творчество</h3><p data-t="modes.create.text">Редактор карт для своей музыки и мастерская, где из шагов складывается собственный ритм.</p></li>
   </ul>
@@ -117,7 +123,7 @@
     <p><b class="p" data-t="perfect">Отлично</b> <span data-t="inside.perfect">до 50 мс, 100 очков</span> <b class="g" data-t="good">Хорошо</b> <span data-t="inside.good">до 120 мс, 50 очков</span></p>
   </div>
   <dl class="facts">
-    <div><dt data-t="facts.sound">Звук</dt><dd data-t="facts.sound.text">Музыка и ударные синтезируются программой. Чужих записей нет.</dd></div>
+    <div><dt data-t="facts.sound">Звук</dt><dd data-t="facts.sound.text">Музыка и ударные синтезируются программой. Чужих записей нет, классические мелодии свободны от прав.</dd></div>
     <div><dt data-t="facts.models">Модели</dt><dd data-t="facts.models.text">Установка, люди и площадки построены из формул, поэтому вся программа занимает мало места.</dd></div>
     <div><dt data-t="facts.tests">Проверка</dt><dd data-t="facts.tests.text">Ядро проверяют автоматические тесты, а готовую сборку проходит робот: играет композицию и сверяет звук с часами.</dd></div>
     <div><dt data-t="facts.vr">Шлем</dt><dd data-t="facts.vr.text">Управление палочками через OpenXR написано и проверено на модели движений. Испытания на Meta Quest 3 впереди.</dd></div>

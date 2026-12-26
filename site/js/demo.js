@@ -2,16 +2,19 @@
 (function () {
   'use strict';
   const S = window.Symphony, $ = id => document.getElementById(id);
-  const DRUMS = [ // порядок как в ядре: бочка, малый, хай-хэт, том, крэш
-    { key: 'A', color: [255, 92, 64], sides: 4, lane: 2 }, { key: 'S', color: [41, 178, 255], sides: 0, lane: 1 },
-    { key: 'D', color: [255, 194, 51], sides: 3, lane: 0 }, { key: 'F', color: [158, 97, 255], sides: 6, lane: 3 }, { key: 'G', color: [77, 255, 153], sides: 5, lane: 4 }];
-  const CODES = { KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyG: 4 };
+  const DRUMS = [ // порядок как в ядре: бочка, малый, хай-хэт, том, крэш, напольный том, райд
+    { key: 'A', color: [255, 92, 64], sides: 4, lane: 4 }, { key: 'S', color: [41, 178, 255], sides: 0, lane: 2 },
+    { key: 'D', color: [255, 194, 51], sides: 3, lane: 0, cymbal: true }, { key: 'F', color: [158, 97, 255], sides: 6, lane: 3 },
+    { key: 'G', color: [77, 255, 153], sides: 5, lane: 1, cymbal: true }, { key: 'H', color: [255, 92, 189], sides: 8, lane: 6 },
+    { key: 'J', color: [199, 230, 255], sides: 10, lane: 5, cymbal: true }];
+  const LANES = DRUMS.length, MIDDLE = (LANES - 1) / 2;
+  const CODES = { KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyG: 4, KeyH: 5, KeyJ: 6 };
   const APPROACH = 1.7, LEAD = 2.4;
   const canvas = $('stage'), ctx = canvas.getContext('2d'), ui = { score: $('hudScore'), combo: $('hudCombo'), accuracy: $('hudAccuracy'), judge: $('hudJudge'), bar: $('hudBar') };
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const songs = {}, buffers = {};
   let audio, drums, master, engine, song, level = 'easy', chosen, source, startAt = 0, playing = false, loading = false, raf = 0;
-  let flash = [9, 9, 9, 9, 9], sparks = [], judgeAt = -9, W = 0, H = 0, last = 0, music;
+  let flash = DRUMS.map(() => 9), sparks = [], judgeAt = -9, W = 0, H = 0, last = 0, music;
 
   S.addSong = (data, sound) => { songs[data.id] = Object.assign(data, { sound }); };
   const t = key => S.text(key);
@@ -116,7 +119,7 @@
   // depth 0 — барабан, 1 — горизонт
   function project(lane, depth) {
     const z = 1 / (1 + depth * 3.4), spread = Math.min(W * 0.92, H * 1.35);
-    return { x: W / 2 + (lane - 2) * spread / 5 * z, y: H * 0.1 + (H * 0.69) * z, s: spread / 5 * z };
+    return { x: W / 2 + (lane - MIDDLE) * spread / LANES * z, y: H * 0.1 + (H * 0.69) * z, s: spread / LANES * z };
   }
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
@@ -156,14 +159,14 @@
       const depth = (k * 60 / song.bpm - now) / APPROACH;
       if (depth > 1) break;
       if (depth < 0) continue;
-      const a = project(-0.42, depth), b = project(4.42, depth);
+      const a = project(-0.42, depth), b = project(LANES - 0.58, depth);
       ctx.strokeStyle = `rgba(150,170,255,${(k % song.beats === 0 ? 0.42 : 0.15) * (1 - depth)})`; ctx.lineWidth = 1 + (1 - depth);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
     // барабаны
     ctx.globalCompositeOperation = 'source-over';
     DRUMS.forEach((d, i) => {
-      const p = project(d.lane, 0), hit = Math.max(0, 1 - flash[i] * 5), cymbal = i === 2 || i === 4, r = p.s * 0.42, y = p.y + hit * 3, depth = cymbal ? 5 : r * 0.62;
+      const p = project(d.lane, 0), hit = Math.max(0, 1 - flash[i] * 5), cymbal = d.cymbal, r = p.s * 0.42, y = p.y + hit * 3, depth = cymbal ? 5 : r * 0.62;
       if (!cymbal) {
         const side = ctx.createLinearGradient(p.x - r, 0, p.x + r, 0);
         side.addColorStop(0, '#0c0818'); side.addColorStop(0.3, '#4a2b8f'); side.addColorStop(0.5, '#2a1658'); side.addColorStop(1, '#07050f');
@@ -230,8 +233,8 @@
   canvas.addEventListener('pointerdown', e => {
     if (!playing) return;
     e.preventDefault();
-    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, lane = Math.round((x - W / 2) / (Math.min(W * 0.92, H * 1.35) / 5)) + 2;
-    const drum = DRUMS.findIndex(d => d.lane === Math.max(0, Math.min(4, lane)));
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, lane = Math.round((x - W / 2) / (Math.min(W * 0.92, H * 1.35) / LANES) + MIDDLE);
+    const drum = DRUMS.findIndex(d => d.lane === Math.max(0, Math.min(LANES - 1, lane)));
     strike(drum, e.timeStamp);
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && playing && audio.state === 'running') pauseToggle(); });
