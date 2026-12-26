@@ -11,8 +11,10 @@ namespace SymphonyVR.Runtime
     public sealed class DesktopInput : MonoBehaviour
     {
         private const string BindingsKey = "symphony.bindings";
-        private static readonly string[] Keys = { "a", "s", "d", "f", "g" };
-        private static readonly string[] Pads = { "buttonSouth", "buttonWest", "leftShoulder", "buttonEast", "rightShoulder" };
+        private static readonly string[] Keys = { "a", "s", "d", "f", "g", "h", "j" };
+        // Те же клавиши, но слева направо по барабанам на экране: хай-хэт, крэш, малый, том, бас, райд, напольный том.
+        private static readonly string[] KeysInOrder = { "g", "d", "a", "f", "s", "j", "h" };
+        private static readonly string[] Pads = { "buttonSouth", "buttonWest", "leftShoulder", "buttonEast", "rightShoulder", "rightTrigger", "leftTrigger" };
         private readonly List<InputAction> drumActions = new List<InputAction>();
         private InputActionMap map;
         private InputAction up, down, left, right, confirm, accept, back;
@@ -59,9 +61,9 @@ namespace SymphonyVR.Runtime
         private void Awake()
         {
             map = new InputActionMap("Symphony");
-            for (int i = 0; i < InstrumentIds.Basic.Count; i++)
+            for (int i = 0; i < InstrumentIds.All.Count; i++)
             {
-                string id = InstrumentIds.Basic[i];
+                string id = InstrumentIds.All[i];
                 InputAction action = map.AddAction(id, InputActionType.Button);
                 action.AddBinding("<Keyboard>/" + Keys[i]);
                 action.AddBinding("<Gamepad>/" + Pads[i]);
@@ -124,6 +126,16 @@ namespace SymphonyVR.Runtime
         {
             string key = drumActions[instrument].bindings[0].effectivePath.Split('/').Last();
             return key.Length == 1 ? key.ToUpperInvariant() : drumActions[instrument].GetBindingDisplayString(0);
+        }
+
+        public bool InOrder => drumActions.Select(a => a.bindings[0].effectivePath).SequenceEqual(KeysInOrder.Select(k => "<Keyboard>/" + k));
+
+        /// <summary>Готовые раскладки: обычная или слева направо, как стоят барабаны.</summary>
+        public void UseLayout(bool inOrder)
+        {
+            for (int i = 0; i < drumActions.Count; i++)
+                if (inOrder) drumActions[i].ApplyBindingOverride(0, "<Keyboard>/" + KeysInOrder[i]); else drumActions[i].RemoveBindingOverride(0);
+            if (SymphonyApp.SmokeFolder == null) PlayerPrefs.SetString(BindingsKey, map.SaveBindingOverridesAsJson());
         }
 
         public void Rebind(int instrument, Action done)

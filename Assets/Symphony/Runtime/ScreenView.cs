@@ -255,7 +255,7 @@ namespace SymphonyVR.Runtime
                 Color tint = StageView.Colors[pad.Instrument];
                 keys[i].color = new Color(tint.r * 0.35f, tint.g * 0.35f, tint.b * 0.35f, 0.82f);
                 Text label = keys[i].GetComponentInChildren<Text>();
-                string text = name(((IList<string>)InstrumentIds.Basic).IndexOf(pad.Instrument));
+                string text = name(((IList<string>)InstrumentIds.All).IndexOf(pad.Instrument));
                 if (label.text == text) continue;
                 label.text = text;
                 keys[i].rectTransform.sizeDelta = new Vector2(Mathf.Max(38, label.preferredWidth + 18), 38);

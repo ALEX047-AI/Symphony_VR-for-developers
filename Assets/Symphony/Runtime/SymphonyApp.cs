@@ -13,7 +13,7 @@ namespace SymphonyVR.Runtime
     [DefaultExecutionOrder(-100)]
     public sealed partial class SymphonyApp : MonoBehaviour
     {
-        private enum Mode { Menu, Loading, Playing, Paused, FreePlay, Calibration, Sandbox, Diagnostics, Studio, Pattern, Lab }
+        private enum Mode { Menu, Loading, Playing, Paused, FreePlay, Calibration, Diagnostics, Studio, Pattern }
 
         private const double LeadIn = 2.5;
         private const double CalibrationBeat = 0.5;
@@ -50,7 +50,6 @@ namespace SymphonyVR.Runtime
         public Camera View { get; private set; }
         public StudioView Studio { get; private set; }
         public PatternView Pattern { get; private set; }
-        public XrLab Lab { get; private set; }
         public UserLibrary Library { get; private set; }
 
         /// <summary>Удар после выбора источника: инструмент, системное время, сила, источник.</summary>
@@ -102,9 +101,6 @@ namespace SymphonyVR.Runtime
             Pattern = Child<PatternView>("Pattern");
             Pattern.Build(this, SavePattern, ExportPattern);
             Pattern.Closed += ShowPatterns;
-            Lab = Child<XrLab>("XR lab");
-            Lab.Build(this);
-            Lab.Closed += ShowTools;
             Desktop.Struck += (id, time, source) => OnStruck(id, time, 0.8, source);
             Hands.Struck += OnStruck;
             ShowMain();
@@ -131,7 +127,14 @@ namespace SymphonyVR.Runtime
             Audio.MusicVolume = (float)Profile.MusicVolume;
             Audio.DrumVolume = (float)Profile.DrumVolume;
             Audio.ClickVolume = (float)Profile.ClickVolume;
+            Audio.MenuVolume = (float)Profile.MenuVolume;
+            Audio.CrowdVolume = (float)Profile.CrowdVolume;
             AudioDirector.MasterVolume = (float)Profile.MasterVolume;
+            if (!Application.isMobilePlatform && !Hands.HeadsetActive)
+            {
+                QualitySettings.vSyncCount = Profile.FrameLimit == 0 ? 1 : 0;
+                Application.targetFrameRate = Profile.FrameLimit == 0 ? -1 : Profile.FrameLimit;
+            }
             View.allowMSAA = !Profile.LowQuality;
             Stage.Build(Profile, Hands.HeadsetActive);
             Audio.SetVenue(Stage.VenueId);
@@ -150,20 +153,21 @@ namespace SymphonyVR.Runtime
         private void Update()
         {
             Audio.Tick();
-            if (mode == Mode.Lab) Lab.Tick();
             Hands.Tick();
             if (Desktop.StatsToggled) Screen.ToggleStats();
             if (Desktop.FullScreenToggled) ToggleFullScreen();
             HideIdleCursor();
 
-            if (mode == Mode.Playing) UpdatePlaying();
+            Audio.MenuTick(mode == Mode.Menu);
+            if (mode == Mode.Playing && Listening) UpdateListening();
+            else if (mode == Mode.Playing) UpdatePlaying();
             else if (mode == Mode.FreePlay) UpdateFreePlay();
             else if (mode == Mode.Calibration && Audio.Clock.Position > CalibrationBeat * CalibrationBeats) FinishCalibration();
             if (mode != Mode.Playing && mode != Mode.Paused) Stage.ShowBeat(Time.timeAsDouble * 1.2, 4, false);
             TurnView();
-            bool striking = mode == Mode.Playing || mode == Mode.Calibration || (mode == Mode.FreePlay && !Screen.MenuVisible);
+            bool striking = (mode == Mode.Playing && !Listening) || mode == Mode.Calibration || (mode == Mode.FreePlay && !Screen.MenuVisible);
             Screen.ShowKeys(striking && Profile.KeyHints && !Hands.HeadsetActive && !Application.isMobilePlatform, View, Stage.Pads, Desktop.KeyName);
-            if (Desktop.Rebinding || Desktop.Typing || mode == Mode.Diagnostics || mode == Mode.Pattern || mode == Mode.Lab || (mode == Mode.Studio && !Screen.MenuVisible)) return;
+            if (Desktop.Rebinding || Desktop.Typing || mode == Mode.Diagnostics || mode == Mode.Pattern || (mode == Mode.Studio && !Screen.MenuVisible)) return;
 
             bool overMenu = Screen.PointerTick(Desktop.Pointer, Desktop.Clicked && mode != Mode.Loading, Desktop.Wheel);
             string clicked = overMenu ? null : Desktop.PadUnderPointer(View, Stage.Pads);
@@ -187,7 +191,7 @@ namespace SymphonyVR.Runtime
         // Пока меню открыто слева, камера повёрнута так, чтобы установка была видна справа.
         private void TurnView()
         {
-            if (Hands.HeadsetActive || mode == Mode.Lab) return;
+            if (Hands.HeadsetActive || (mode == Mode.Playing && Listening && !current.ShowNotes)) return;
             Quaternion target = Quaternion.Euler(viewAngle.x, viewAngle.y + (Screen.MenuVisible ? -17 : 0), 0);
             View.transform.rotation = Quaternion.Slerp(View.transform.rotation, target, 1 - Mathf.Exp(-6 * Time.unscaledDeltaTime));
         }
@@ -201,6 +205,7 @@ namespace SymphonyVR.Runtime
             string view = Profile.CameraView;
             View.transform.position = view == "top" ? new Vector3(0, 2.35f, -0.35f) : view == "stage" ? new Vector3(0, 2.1f, -2.6f) : new Vector3(0, 1.62f, -0.98f);
             viewAngle = new Vector2(view == "top" ? 48 : view == "stage" ? 11 : 14, 0);
+            View.transform.position += new Vector3(0, (float)Profile.CameraHeight, -(float)Profile.CameraDistance);
         }
 
         public void ResetView() => ApplyView();
@@ -219,7 +224,7 @@ namespace SymphonyVR.Runtime
             // Отсчёт долей до начала музыки, а если вступление пустое — до первой ноты.
             double first = map.Notes.Count == 0 ? 0 : tempo.TimeToBeat(map.Notes[0].Time), left = first - beat;
             Screen.ShowCount(left > 0.02 && left <= map.BeatsPerBar && session.Engine.ResolvedCount == 0 ? Math.Ceiling(left - 0.02).ToString("F0") : "");
-            if (calls != null) ShowCalls(shown, beat);
+            if (calls != null) ShowCalls(beat);
             if (rival != null)
             {
                 rivalActions.Clear();
@@ -236,7 +241,7 @@ namespace SymphonyVR.Runtime
 
         private void OnStruck(string instrument, double realTime, double velocity, string source)
         {
-            if (mode == Mode.Paused || mode == Mode.Loading || Desktop.Typing || (mode == Mode.Studio && Screen.MenuVisible)) return;
+            if (mode == Mode.Paused || mode == Mode.Loading || Desktop.Typing || (mode == Mode.Playing && Listening) || (mode == Mode.Studio && Screen.MenuVisible)) return;
             StrikePad pad = Stage.Pads.First(p => p.Instrument == instrument);
             Audio.PlayDrum(instrument, pad.Center.ToUnity(), velocity);
             Stage.Flash(instrument, velocity);
@@ -259,7 +264,7 @@ namespace SymphonyVR.Runtime
 
         private void OnJudged(GameAction action, HitResult result)
         {
-            if (result.Outcome != HitOutcome.Scored) return;
+            if (result.Outcome != HitOutcome.Scored || !Profile.Judgements) return;
             string side = result.Grade == HitGrade.Perfect ? "" : "  " + Text[result.ErrorMs < 0 ? "timing.early" : "timing.late"];
             Screen.ShowJudgement(Text["grade." + result.Grade] + side, StageView.Colors[action.Instrument]);
         }
@@ -272,7 +277,10 @@ namespace SymphonyVR.Runtime
             public Track Track;
             public RivalLevel Rival;
             public bool Duo;
-            public List<BeatmapNote> Calls;                    // «Эхо»: ноты скрыты, показываются только удары программы
+            public List<BeatmapNote> Calls;                    // «Эхо»: ноты скрыты, удары программы только слышны
+            public bool Listen;                                // играет программа: концерт для слушателя или показ урока
+            public bool ShowNotes;                             // при прослушивании показать дорожки и ноты
+            public Action Finished;                            // что делать после прослушивания
             public string Venue;                               // null — площадка из настроек
             public bool Ranked;                                // записывать рекорд и историю
             public Func<SessionReport, string> Completed;      // дополнительный текст итогов
@@ -288,7 +296,8 @@ namespace SymphonyVR.Runtime
 
         private IEnumerator LoadAndPlay()
         {
-            Track track = current.Track;
+            Track track = current.Listen ? current.Track.WithDrums() : current.Track;
+            Listening = current.Listen;
             mode = Mode.Loading;
             goBack = null;
             Audio.StopSong();
@@ -303,13 +312,13 @@ namespace SymphonyVR.Runtime
             }
             LastReport = null;
             tempo = track.Map.CreateTempoMap();
-            session = new GameSession(track.Map, null, Profile.LatencyMs);
+            session = new GameSession(track.Map, null, Listening ? 0 : Profile.LatencyMs);
             duo = current.Duo ? new DuoSession(track.Map, Profile.LatencyMs) : null;
             calls = current.Calls;
             nextCall = 0;
             ShowVenue(current.Venue ?? Profile.Venue);
-            session.Judged += OnJudged;
-            session.Engine.NoteMissed += i => Screen.ShowJudgement(Text["grade.Miss"], new Color(0.6f, 0.62f, 0.7f));
+            if (!Listening) session.Judged += OnJudged;
+            if (!Listening) session.Engine.NoteMissed += i => { if (Profile.Judgements) Screen.ShowJudgement(Text["grade.Miss"], new Color(0.6f, 0.62f, 0.7f)); };
             rival = null;
             if (current.Rival != null)
             {
@@ -336,12 +345,20 @@ namespace SymphonyVR.Runtime
         {
             if (mode != Mode.Playing) return;
             Audio.PauseSong();
+            ShowPauseMenu();
+        }
+
+        private void ShowPauseMenu()
+        {
             mode = Mode.Paused;
+            settingsInPause = false;
+            if (Listening) Screen.ShowScore("");
             goBack = Resume;
             Screen.ShowMenu(Text["pause"], "", new List<MenuItem>
             {
                 Item("pause.resume", Resume),
                 Item("pause.restart", () => Play(current)),
+                Item("menu.settings", () => { settingsInPause = true; ShowSettings(); }),
                 Item("pause.exit", () => { ClearStage(); current.Exit(); })
             });
         }
@@ -355,7 +372,7 @@ namespace SymphonyVR.Runtime
             goBack = Pause;
         }
 
-        private void OnApplicationFocus(bool focused) { if (!focused && SmokeFolder == null) Pause(); }
+        private void OnApplicationFocus(bool focused) { if (!focused && SmokeFolder == null && Profile.PauseOnFocusLoss) Pause(); }
         private void OnApplicationPause(bool paused) { if (paused) Pause(); }
 
         private void ClearStage()
@@ -366,6 +383,7 @@ namespace SymphonyVR.Runtime
             Screen.ShowCount("");
             Screen.ShowProgress(-1);
             mode = Mode.Menu;
+            if (Listening) { Listening = false; ApplyView(); }
         }
 
         private void ShowResults()

@@ -20,7 +20,7 @@ namespace SymphonyVR.Runtime
         private AudioSource music;
         private AudioSource[] voices;
         private int nextVoice;
-        private AudioSource ui, hall;
+        private AudioSource ui, hall, menu;
         private AudioClip moveSound, pressSound, applause;
         private Task<float[]> applauseTask;
         private AudioReverbZone room;
@@ -31,6 +31,10 @@ namespace SymphonyVR.Runtime
         public float DrumVolume { get; set; } = 1;
         public float MusicVolume { get; set; } = 1;
         public float ClickVolume { get; set; } = 1;
+        public float MenuVolume { get; set; } = 0.35f;
+        public float CrowdVolume { get; set; } = 0.8f;
+        /// <summary>Играет ли сейчас музыка меню; для проверки.</summary>
+        public bool MenuMusicPlaying => menu.isPlaying && menu.volume > 0.001f;
         public static float MasterVolume { get => AudioListener.volume; set => AudioListener.volume = value; }
         public bool MusicPlaying => music.isPlaying;
         /// <summary>Фактическая позиция звука в секундах — для проверки синхронизации.</summary>
@@ -42,7 +46,7 @@ namespace SymphonyVR.Runtime
             music = CreateSource("Music", 0);
             voices = new AudioSource[Voices];
             for (int i = 0; i < Voices; i++) voices[i] = CreateSource("Voice " + i, 0.6f);
-            foreach (string id in InstrumentIds.Basic) drums[id] = CreateClip(id, SoundSynth.Drum(id));
+            foreach (string id in InstrumentIds.All) drums[id] = CreateClip(id, SoundSynth.Drum(id));
             // Отзвук площадки слышен только на ударных и зрителях: музыка уже сведена.
             room = gameObject.AddComponent<AudioReverbZone>();
             room.minDistance = 40;
@@ -51,6 +55,9 @@ namespace SymphonyVR.Runtime
             ui = CreateSource("Interface", 0);
             ui.reverbZoneMix = 0;
             hall = CreateSource("Audience", 0);
+            menu = CreateSource("Menu music", 0);
+            menu.reverbZoneMix = 0;
+            menuNumber = Random.Range(0, 600);
             moveSound = CreateClip("move", SoundSynth.Ui(false));
             pressSound = CreateClip("press", SoundSynth.Ui(true));
             applauseTask = Task.Run(() => SoundSynth.Applause(4.5));
@@ -72,7 +79,36 @@ namespace SymphonyVR.Runtime
         public void PlayApplause(float strength)
         {
             if (applause == null) applause = CreateClip("applause", applauseTask.GetAwaiter().GetResult());
-            hall.PlayOneShot(applause, 0.55f * strength);
+            hall.PlayOneShot(applause, 0.7f * strength * CrowdVolume);
+        }
+
+        private const float MenuPause = 7;
+        private int menuNumber;
+        private float menuSilentUntil = 1.5f;
+        private Task<float[]> menuTask;
+
+        /// <summary>
+        /// Музыка меню: каждая пьеса другая, между ними тишина. Вступает и уходит плавно,
+        /// а после игры начинается новая, чтобы одна и та же не надоедала.
+        /// </summary>
+        public void MenuTick(bool allowed)
+        {
+            allowed &= MenuVolume > 0 && !music.isPlaying;
+            if (menu.isPlaying)
+            {
+                menu.volume = Mathf.MoveTowards(menu.volume, allowed ? MenuVolume : 0, Time.unscaledDeltaTime * (allowed ? 0.25f : 1.2f));
+                if (!allowed && menu.volume <= 0) menu.Stop();
+                menuSilentUntil = Time.unscaledTime + (allowed ? MenuPause : 2.5f);
+                return;
+            }
+            if (!allowed) return;
+            if (menuTask == null) { int number = ++menuNumber; menuTask = Task.Run(() => MenuMusic.Render(number)); }
+            if (Time.unscaledTime < menuSilentUntil || !menuTask.IsCompleted) return;
+            if (menu.clip != null) Destroy(menu.clip);
+            menu.clip = CreateClip("menu-" + menuNumber, menuTask.GetAwaiter().GetResult());
+            menuTask = null;
+            menu.volume = 0;
+            menu.Play();
         }
 
         /// <summary>Вызывается первым в кадре, до обработки ввода.</summary>

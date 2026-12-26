@@ -8,11 +8,12 @@ using UnityEngine.UI;
 
 namespace SymphonyVR.Runtime
 {
-    /// <summary>Beatmap Studio: шкала времени с волной и пятью строками инструментов. Правки выполняет BeatmapStudio из ядра.</summary>
+    /// <summary>Beatmap Studio: шкала времени с волной и семью строками инструментов. Правки выполняет BeatmapStudio из ядра.</summary>
     public sealed class StudioView : MonoBehaviour
     {
-        private const float Left = -480, Right = 600, WaveTop = 250, WaveBottom = 150, RowsTop = 140, RowHeight = 62;
-        private const float RowsBottom = RowsTop - RowHeight * 5;
+        private const float Left = -480, Right = 600, WaveTop = 250, WaveBottom = 150, RowsTop = 140, RowHeight = 46;
+        private const int Drums = 7;
+        private const float RowsBottom = RowsTop - RowHeight * Drums;
         private static readonly int[] Grids = { 1, 2, 3, 4, 6, 8 };
 
         private SymphonyApp app;
@@ -47,10 +48,10 @@ namespace SymphonyVR.Runtime
             title.fontStyle = FontStyle.Bold;
             status = ScreenView.Label(font, transform, 18, TextAnchor.UpperLeft, new Vector2(-10, 285), new Vector2(1180, 28), ScreenView.Muted);
             timeline = Timeline.Create(transform, DrawTimeline);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < Drums; i++)
             {
-                Text label = ScreenView.Label(font, transform, 18, TextAnchor.MiddleRight, new Vector2(Left - 70, RowsTop - RowHeight * (i + 0.5f)), new Vector2(120, 30), StageView.Colors[InstrumentIds.Basic[i]]);
-                label.name = InstrumentIds.Basic[i];
+                Text label = ScreenView.Label(font, transform, 18, TextAnchor.MiddleRight, new Vector2(Left - 70, RowsTop - RowHeight * (i + 0.5f)), new Vector2(120, 30), StageView.Colors[InstrumentIds.All[i]]);
+                label.name = InstrumentIds.All[i];
                 rowLabels.Add(label);
             }
             for (int i = 0; i < 40; i++) bars.Add(ScreenView.Label(font, transform, 14, TextAnchor.LowerLeft, Vector2.zero, new Vector2(40, 18), ScreenView.Muted));
@@ -99,7 +100,7 @@ namespace SymphonyVR.Runtime
         private double Beat(double time) => tempo.TimeToBeat(time);
         private float X(double time) => Left + (float)(Beat(time) - viewStart) * pixelsPerBeat;
         private double TimeAt(float x) => Math.Max(0, Math.Min(studio.Map.Duration, tempo.BeatToTime(Math.Max(0, viewStart + (x - Left) / pixelsPerBeat))));
-        private static int RowAt(float y) => y > RowsTop || y < RowsBottom ? -1 : Mathf.Clamp((int)((RowsTop - y) / RowHeight), 0, 4);
+        private static int RowAt(float y) => y > RowsTop || y < RowsBottom ? -1 : Mathf.Clamp((int)((RowsTop - y) / RowHeight), 0, Drums - 1);
         private double Position => app.Audio.Clock.Position - studio.Map.TimingOffset;
 
         // ---------- Действия ----------
@@ -269,12 +270,12 @@ namespace SymphonyVR.Runtime
             }
             else if (grabbed == null)
             {
-                BeatmapNote added = studio.Add(InstrumentIds.Basic[RowAt(pressedAt.y)], TimeAt(pressedAt.x));
+                BeatmapNote added = studio.Add(InstrumentIds.All[RowAt(pressedAt.y)], TimeAt(pressedAt.x));
                 if (added != null) { app.Audio.PlayDrum(added.Instrument, app.View.transform.position, 0.8); Changed(); }
             }
         }
 
-        private static int Row(BeatmapNote n) { for (int i = 0; i < 5; i++) if (InstrumentIds.Basic[i] == n.Instrument) return i; return 0; }
+        private static int Row(BeatmapNote n) => Math.Max(0, InstrumentIds.IndexOf(n.Instrument));
 
         private BeatmapNote NoteAt(Vector2 p)
         {
@@ -302,7 +303,7 @@ namespace SymphonyVR.Runtime
         {
             if (studio == null) return;
             Timeline.Quad(vh, Left, WaveBottom, Right, WaveTop, new Color(1, 1, 1, 0.03f));
-            for (int i = 0; i < 5; i++) Timeline.Quad(vh, Left, RowsTop - RowHeight * (i + 1) + 2, Right, RowsTop - RowHeight * i, new Color(1, 1, 1, i % 2 == 0 ? 0.05f : 0.03f));
+            for (int i = 0; i < Drums; i++) Timeline.Quad(vh, Left, RowsTop - RowHeight * (i + 1) + 2, Right, RowsTop - RowHeight * i, new Color(1, 1, 1, i % 2 == 0 ? 0.05f : 0.03f));
             int per = studio.Map.BeatsPerBar, grid = pixelsPerBeat / studio.GridDivisions < 7 ? 1 : studio.GridDivisions;
             double end = Beat(studio.Map.Duration);
             for (int g = (int)Math.Ceiling(viewStart * grid - 1e-6); g <= end * grid; g++)

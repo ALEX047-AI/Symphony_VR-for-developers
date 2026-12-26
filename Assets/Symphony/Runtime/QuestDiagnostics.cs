@@ -114,7 +114,7 @@ namespace SymphonyVR.Runtime
             yield return WaitFor(id, 20, Moved, () => app.Text["diag." + id], () => "размах " + (Range() * 100).ToString("F1", CultureInfo.InvariantCulture) + " см");
         }
 
-        private List<string> Missing(int from) => InstrumentIds.Basic.Except(report.Strikes.Skip(from).Select(s => s.Instrument)).ToList();
+        private List<string> Missing(int from) => InstrumentIds.All.Except(report.Strikes.Skip(from).Select(s => s.Instrument)).ToList();
 
         private bool HasPair(int from)
         {

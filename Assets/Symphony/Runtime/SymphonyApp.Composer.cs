@@ -30,7 +30,7 @@ namespace SymphonyVR.Runtime
             var items = new List<MenuItem>
             {
                 Item("composer.play", () => Play(new Performance { Track = track, Exit = () => ShowComposer(2), Ranked = true })),
-                Item("song.preview", () => StartCoroutine(Listen(track))),
+                Item("song.preview", () => ListenTo(track, () => ShowComposer(1))),
                 Item("composer.new", () => { composerNumber = UnityEngine.Random.Range(0, Composer.MaxNumber + 1); ShowComposer(2); }),
                 Choice(() => Text.Format("composer.style", Genre(style)), side => { composerStyle = (composerStyle + side + Composer.Styles.Length) % Composer.Styles.Length; ShowComposer(3); }),
                 Choice(() => Text.Format("composer.number", composerNumber), side => { composerNumber = (composerNumber + side + Composer.MaxNumber + 1) % (Composer.MaxNumber + 1); ShowComposer(4); }),
@@ -41,15 +41,6 @@ namespace SymphonyVR.Runtime
             items.Add(Item("menu.back", ShowMain));
             Screen.ShowMenu(Text["menu.composer"], Text.Format("composer.hint", track.Map.Title, Math.Round(track.Map.Bpm), Clock(track.Map.Duration), track.Map.Notes.Count, Profile.BestScore(track.Map.TrackId)), items, select);
             Screen.ShowPicture(Cover(track.Map), Text.Format("composer.card", track.Map.Title, Genre(style), composerNumber));
-        }
-
-        // Прослушивание с начала музыки, пока игрок не выйдет или не выберет другое.
-        private IEnumerator Listen(Track track)
-        {
-            Audio.StopSong();
-            string problem = null;
-            yield return Audio.Load(track, p => problem = p);
-            if (problem == null && mode == Mode.Menu && Screen.Title == Text["menu.composer"]) Audio.StartSong(0.1);
         }
 
         /// <summary>Сохраняет сочинённое как карту игрока: дальше её можно изменить в редакторе.</summary>
@@ -104,8 +95,18 @@ namespace SymphonyVR.Runtime
                 int level = i;
                 items.Add(new MenuItem(() => Text.Format("echo.level", level), () => PlayEcho(level)) { Note = Done(Profile.Challenges.Contains("echo-" + level)) });
             }
+            items.Add(Item("echo.sounds", () => ShowSounds(0)));
             items.Add(Item("menu.back", ShowLessons));
             Screen.ShowMenu(Text["echo"], Text["echo.hint"], items, 0);
+        }
+
+        /// <summary>Знакомство со звуками до игры на слух: выбранный барабан звучит и вспыхивает.</summary>
+        private void ShowSounds(int select)
+        {
+            goBack = ShowEcho;
+            List<MenuItem> items = InstrumentIds.All.Select(id => new MenuItem(() => Text["instrument." + id], () => { Audio.PlayDrum(id, View.transform.position, 0.9); Stage.Flash(id, 0.9); })).ToList();
+            items.Add(Item("menu.back", ShowEcho));
+            Screen.ShowMenu(Text["echo.sounds"], Text["echo.sounds.hint"], items, select);
         }
 
         private void PlayEcho(int level)
@@ -126,10 +127,9 @@ namespace SymphonyVR.Runtime
             });
         }
 
-        /// <summary>В «Эхе» ноты скрыты: барабаны вспыхивают на ударах программы, а строка говорит, чей такт.</summary>
-        private void ShowCalls(double shown, double beat)
+        /// <summary>В «Эхе» программа играет за кадром: на сцене ничего не вспыхивает, строка говорит только, чей такт.</summary>
+        private void ShowCalls(double beat)
         {
-            while (nextCall < calls.Count && calls[nextCall].Time <= shown) Stage.Flash(calls[nextCall++].Instrument, 1);
             int turn = EchoGame.TurnAt(beat);
             Screen.ShowCount(turn < 0 ? "" : Text[turn == 0 ? "echo.listen" : "echo.repeat"]);
         }

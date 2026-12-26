@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace SymphonyVR.Runtime
 {
-    /// <summary>Соперники и дуэт, план занятий, свой концерт, мастерская ритмов, лаборатория XR.</summary>
+    /// <summary>Соперники и дуэт, план занятий, свой концерт, прослушивание, мастерская ритмов.</summary>
     public sealed partial class SymphonyApp
     {
         // Навык подстраивающегося соперника вычисляется перед игрой, здесь только его место в списке.
@@ -24,7 +24,7 @@ namespace SymphonyVR.Runtime
             List<MenuItem> items = Rivals.Select(level => Item("level." + level.Name, () => { chosenRival = level; duoChosen = false; ShowSongs(); })).ToList();
             items.Add(Item("duo", () => { chosenRival = null; duoChosen = true; ShowSongs(); }));
             items.Add(Item("menu.back", ShowMain));
-            string Keys(int player) => string.Join(", ", DuoSession.Parts[player].Select(id => Desktop.KeyName(InstrumentIds.Basic.ToList().IndexOf(id)) + " " + Text["instrument." + id]));
+            string Keys(int player) => string.Join(", ", DuoSession.Parts[player].Select(id => Desktop.KeyName(InstrumentIds.IndexOf(id)) + " " + Text["instrument." + id]));
             Screen.ShowMenu(Text["menu.rival"], Text.Format("rival.hint", Keys(0), Keys(1)), items);
         }
 
@@ -119,6 +119,7 @@ namespace SymphonyVR.Runtime
             {
                 Audio.Request(program[0].Track);
                 items.Add(Item("concert.start", () => PlayConcert(program, 0, new ConcertResult(), standard)));
+                items.Add(Item("concert.listen", () => ListenConcert(program, 0)));
             }
             items.Add(Item("concert.edit", ShowConcertPlan));
             items.Add(Item("menu.back", ShowMain));
@@ -143,6 +144,69 @@ namespace SymphonyVR.Runtime
                 },
                 Next = () => last ? new List<MenuItem>() : new List<MenuItem> { Item("concert.next", () => PlayConcert(program, index + 1, result, standard)) }
             });
+        }
+
+        // ---------- Прослушивание ----------
+
+        /// <summary>Сейчас играет программа, а человек слушает.</summary>
+        public bool Listening { get; private set; }
+
+        private void ListenConcert(List<(Track Track, string Venue)> program, int index)
+        {
+            if (index + 1 < program.Count) Audio.Request(program[index + 1].Track.WithDrums());
+            Play(new Performance
+            {
+                Track = program[index].Track, Venue = program[index].Venue, Listen = true, Exit = ShowConcert,
+                Finished = () => { if (index + 1 < program.Count) ListenConcert(program, index + 1); else ShowConcert(); }
+            });
+        }
+
+        /// <summary>Композиция целиком вместе с ударными.</summary>
+        private void ListenTo(Track track, Action exit) => Play(new Performance { Track = track, Listen = true, Exit = exit, Finished = exit });
+
+        private double applauseEnd;
+
+        private void UpdateListening()
+        {
+            Beatmap map = current.Track.Map;
+            double time = Audio.Clock.Position, shown = time - map.TimingOffset, beat = tempo.TimeToBeat(shown);
+            // Удары берутся из карты по времени музыки: звук уже сведён, здесь только движение палочек.
+            for (; nextCall < map.Notes.Count && map.Notes[nextCall].Time <= shown; nextCall++)
+            {
+                BeatmapNote n = map.Notes[nextCall];
+                session.Submit(new GameAction(n.Time + map.TimingOffset, n.Instrument, "program", n.Velocity));
+                Stage.Flash(n.Instrument, n.Velocity);
+            }
+            session.Update(time);
+            Stage.ShowNotes(current.ShowNotes ? session.Engine : null, shown);
+            Stage.ShowBeat(Math.Max(0, beat), map.BeatsPerBar, time >= 0 && time < map.Duration);
+            Screen.ShowProgress((float)Math.Min(1, time / map.Duration));
+            Screen.ShowScore(Text.Format(current.ShowNotes ? "listen.lesson" : "listen.now", map.Title, map.Artist));
+            if (!current.ShowNotes) FlyAround(beat);
+            if (time < map.Duration + 0.2) { applauseEnd = 0; return; }
+            if (applauseEnd == 0)
+            {
+                bool clap = !current.ShowNotes && Stage.VenueId != "studio";
+                applauseEnd = time + (clap ? 4 : 0.6);
+                if (clap) Audio.PlayApplause(1);
+            }
+            if (time < applauseEnd) return;
+            Action finished = current.Finished;
+            ClearStage();
+            ApplyView();
+            finished();
+        }
+
+        /// <summary>Камера слушателя медленно ходит вокруг установки; в шлеме смотрит сам человек.</summary>
+        private void FlyAround(double beat)
+        {
+            if (Hands.HeadsetActive || Profile.ReducedEffects) return;
+            float turn = Mathf.Sin((float)(beat % 96) / 96 * Mathf.PI * 2) * 48, far = 2.5f + Mathf.Sin((float)(beat % 64) / 64 * Mathf.PI * 2) * 0.6f;
+            var target = new Vector3(0, 0.95f, 0.75f);
+            Vector3 place = target + Quaternion.Euler(0, turn, 0) * new Vector3(0, 1.05f, -far);
+            float smooth = 1 - Mathf.Exp(-2 * Time.unscaledDeltaTime);
+            View.transform.position = Vector3.Lerp(View.transform.position, place, smooth);
+            View.transform.rotation = Quaternion.Slerp(View.transform.rotation, Quaternion.LookRotation(target - View.transform.position), smooth);
         }
 
         private void ShowVenue(string venue)
@@ -227,17 +291,6 @@ namespace SymphonyVR.Runtime
             string path = Path.Combine(PatternFolder, (name.Length == 0 ? "pattern" : name) + ".wav");
             using (FileStream wav = File.Create(path)) SoundSynth.WriteWav(wav, song.Render(true));
             return path;
-        }
-
-        // ---------- Лаборатория ----------
-
-        private void StartLab()
-        {
-            ClearStage();
-            Screen.HideMenu();
-            mode = Mode.Lab;
-            goBack = null;
-            Lab.Open(Stage.Pads);
         }
     }
 }

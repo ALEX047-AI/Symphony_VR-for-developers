@@ -109,7 +109,7 @@ namespace SymphonyVR.Runtime
             if (Recording && time - recordFrom > MaxTake) { ShowFreeMenu(); return; }
             Stage.ShowBeat(Math.Max(0, time) * freeBpm / 60, 4, true);
             string state = !Recording ? Text.Format("free.state", freeBpm) : time < recordFrom ? Text.Format("free.wait", Math.Ceiling((recordFrom - time) * freeBpm / 60)) : Text.Format("free.recording", time - recordFrom, take.Actions.Count);
-            Screen.ShowScore(Screen.MenuVisible ? "" : state + "\n" + string.Join("\n", InstrumentIds.Basic.Select((id, i) => Desktop.KeyName(i) + " — " + Text["instrument." + id])));
+            Screen.ShowScore(Screen.MenuVisible ? "" : state + "\n" + string.Join("\n", InstrumentIds.All.Select((id, i) => Desktop.KeyName(i) + " — " + Text["instrument." + id])));
         }
 
         // ---------- Редактор карт ----------
@@ -215,7 +215,7 @@ namespace SymphonyVR.Runtime
             goBack = () => { Screen.HideMenu(); goBack = null; };
             void Changed() { Studio.MarkDirty(); Studio.Refresh(); ShowStudioProperties(-1); }
             MenuItem Line(string key, Func<string> get, Action<string> set) => new MenuItem(() => Text.Format(key, get()), () => Desktop.Type(get(), s => { set(s); Changed(); }, () => ShowStudioProperties(-1)));
-            string[] genres = { "rock", "jazz", "synthwave", "orchestral", "waltz", "pop" };
+            string[] genres = { "rock", "jazz", "synthwave", "orchestral", "waltz", "pop", "latin", "funk", "lofi", "folk", "classic" };
             string Tag() => map.Tags.FirstOrDefault(t => t != UserTag) ?? genres[0];
             Screen.ShowMenu(Text["studio.properties"], Text["studio.properties.hint"], new List<MenuItem>
             {

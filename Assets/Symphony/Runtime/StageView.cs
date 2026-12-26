@@ -18,7 +18,7 @@ namespace SymphonyVR.Runtime
         {
             [InstrumentIds.Kick] = new Color(1f, 0.36f, 0.25f), [InstrumentIds.Snare] = new Color(0.16f, 0.7f, 1f),
             [InstrumentIds.HiHat] = new Color(1f, 0.76f, 0.2f), [InstrumentIds.Tom] = new Color(0.62f, 0.38f, 1f),
-            [InstrumentIds.Crash] = new Color(0.3f, 1f, 0.6f)
+            [InstrumentIds.Crash] = new Color(0.3f, 1f, 0.6f), [InstrumentIds.Floor] = new Color(1f, 0.36f, 0.74f), [InstrumentIds.Ride] = new Color(0.78f, 0.9f, 1f)
         };
 
         private sealed class PadView
@@ -55,6 +55,7 @@ namespace SymphonyVR.Runtime
 
         private readonly PictureScaler scaler = new PictureScaler();
         private bool fitPicture;
+        private float laneLight = 1;
 
         public List<StrikePad> Pads { get; private set; }
         public int ActiveNotes { get; private set; }
@@ -72,6 +73,7 @@ namespace SymphonyVR.Runtime
             if (look == null) Prepare();
             ReducedEffects = profile.ReducedEffects;
             NoteSpeed = (float)profile.NoteSpeed;
+            laneLight = (float)profile.LaneLight;
             handSticks = headset;
             Camera view = Camera.main;
             viewer = view == null ? null : view.transform;
@@ -84,7 +86,7 @@ namespace SymphonyVR.Runtime
                 if (light.type == LightType.Directional) light.shadows = profile.LowQuality ? LightShadows.None : LightShadows.Soft;
             if (kitRoot != null) Discard(kitRoot);
             padViews.Clear();
-            Pads = StageModel.Pads(profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0), profile.KitDistance);
+            Pads = StageModel.Pads(profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0), profile.KitDistance, profile.KitScale);
             kitRoot = Child("Kit", transform);
             List<ModelPart> parts = StageModel.Kit(Pads);
             foreach (StrikePad pad in Pads) BuildPad(pad, parts);
@@ -103,13 +105,6 @@ namespace SymphonyVR.Runtime
                 sticks[i].Target = null;
                 sticks[i].Root.gameObject.SetActive(!headset);
             }
-        }
-
-        /// <summary>В лаборатории палочками управляет сама лаборатория, палочки у барабанов не нужны.</summary>
-        public void ShowSticks(bool on)
-        {
-            handSticks = !on;
-            foreach (StickView stick in sticks) stick?.Root.gameObject.SetActive(on);
         }
 
         private void Prepare()
@@ -170,7 +165,7 @@ namespace SymphonyVR.Runtime
         private static Mesh CreateNoteMesh(StrikePad pad)
         {
             int sides = pad.Instrument == InstrumentIds.Kick ? 4 : pad.Instrument == InstrumentIds.Snare ? 32
-                : pad.Instrument == InstrumentIds.HiHat ? 3 : pad.Instrument == InstrumentIds.Tom ? 6 : 5;
+                : pad.Instrument == InstrumentIds.HiHat ? 3 : pad.Instrument == InstrumentIds.Tom ? 6 : pad.Instrument == InstrumentIds.Floor ? 8 : pad.Instrument == InstrumentIds.Ride ? 10 : 5;
             double r = pad.Radius * 0.72;
             var part = new ModelPart
             {
@@ -415,8 +410,8 @@ namespace SymphonyVR.Runtime
                 if (pad.Lane.enabled != lanesVisible) pad.Lane.enabled = pad.Ribbon.enabled = lanesVisible;
                 if (lanesVisible)
                 {
-                    Tint(pad.Lane, pad.Color * 0.2f, 0.5f + pad.Flash);
-                    TintGlow(pad.Ribbon, pad.Color * (0.55f + pad.Flash * 0.9f));
+                    Tint(pad.Lane, pad.Color * 0.2f, (0.5f + pad.Flash) * laneLight);
+                    TintGlow(pad.Ribbon, pad.Color * ((0.55f + pad.Flash * 0.9f) * laneLight));
                 }
                 bool burst = pad.Age < 1 && !ReducedEffects;
                 if (pad.Burst.enabled != burst) pad.Burst.enabled = burst;
@@ -429,9 +424,9 @@ namespace SymphonyVR.Runtime
                     pad.Burst.SetPropertyBlock(block);
                 }
                 float force = ReducedEffects ? 0 : 1;
-                bool cymbal = pad.Pad.Instrument == InstrumentIds.HiHat || pad.Pad.Instrument == InstrumentIds.Crash;
+                bool cymbal = InstrumentIds.IsCymbal(pad.Pad.Instrument);
                 // Тарелка качается на стойке и успокаивается, барабан коротко проседает.
-                if (cymbal) pad.Root.localRotation = Quaternion.Euler(Mathf.Exp(-3.2f * pad.Swing) * Mathf.Sin(pad.Swing * 21) * (pad.Pad.Instrument == InstrumentIds.Crash ? 9 : 3) * force, 0, 0);
+                if (cymbal) pad.Root.localRotation = Quaternion.Euler(Mathf.Exp(-3.2f * pad.Swing) * Mathf.Sin(pad.Swing * 21) * (pad.Pad.Instrument == InstrumentIds.Crash ? 9 : pad.Pad.Instrument == InstrumentIds.Ride ? 5 : 3) * force, 0, 0);
                 pad.Root.localScale = Vector3.one * (1 + pad.Flash * (cymbal ? 0 : 0.022f) * force);
             }
             if (!handSticks) foreach (StickView stick in sticks) if (stick != null) MoveStick(stick);

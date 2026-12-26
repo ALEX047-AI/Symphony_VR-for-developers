@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -58,7 +57,9 @@ namespace SymphonyVR.Runtime
             items.Add(Item("menu.progress", ShowProgressScreen));
             items.Add(Item("menu.settings", ShowSettings));
             items.Add(Item("menu.about", () => { ShowInfo("menu.about", Text.Format("about", Application.version), ShowMain); Screen.ShowPicture(Logo, ""); }));
+            if (Hands.HeadsetActive) items.Add(Item("menu.diagnostics", StartDiagnostics));
             if (!Application.isMobilePlatform) items.Add(Item("menu.quit", Application.Quit));
+            settingsInPause = false;
             Screen.Footer = Text["menu.hint"];
             Screen.ShowMenu(Text["title"], "", items, -1, null, true);
         }
@@ -199,7 +200,7 @@ namespace SymphonyVR.Runtime
             items.Add(Choice(() => Text.Format("song.speed", speed * 100), side => { speed = Turn(Speeds, speed, side); ShowSong(track); }));
             if (!duoChosen) items.Add(Choice(() => Text.Format("song.rival", chosenRival == null ? Text["off"] : Text["level." + chosenRival.Name]), side => { chosenRival = Turn(levels, chosenRival, side); ShowSong(track); }));
             items.Add(Item("song.practice", () => ShowPractice(track, 0)));
-            items.Add(Item("song.preview", () => StartCoroutine(Preview(track))));
+            items.Add(Item("song.preview", () => ListenTo(Variant(track).AtSpeed(speed), () => ShowSong(track))));
             items.Add(new MenuItem(() => Text[favorite ? "song.unfavorite" : "song.favorite"], () =>
             {
                 if (!Profile.Favorites.Remove(track.Map.TrackId)) Profile.Favorites.Add(track.Map.TrackId);
@@ -214,19 +215,6 @@ namespace SymphonyVR.Runtime
             items.Add(Item("menu.back", ShowSongs));
             Screen.ShowMenu(track.Map.Title, text, items, select);
             Screen.ShowPicture(Cover(map), Text.Format("song.line", map.Title, Text["difficulty." + map.Difficulty], Math.Round(map.Bpm), Clock(map.Duration)));
-        }
-
-        private IEnumerator Preview(Track track)
-        {
-            string problem = null;
-            yield return Audio.Load(track, p => problem = p);
-            if (problem != null) { ShowInfo("error", problem, () => ShowSong(track)); yield break; }
-            double start = track.Map.PreviewStart > 0 ? track.Map.PreviewStart : Math.Min(track.Map.Duration * 0.3, 20);
-            Audio.StartAt(start);
-            string title = Screen.Title;
-            double end = Time.realtimeSinceStartupAsDouble + track.Map.PreviewDuration;
-            while (mode == Mode.Menu && Screen.Title == title && Audio.MusicPlaying && Time.realtimeSinceStartupAsDouble < end) yield return null;
-            if (mode == Mode.Menu) Audio.StopSong();
         }
 
         // ---------- Практика ----------
@@ -256,22 +244,39 @@ namespace SymphonyVR.Runtime
 
         // ---------- Уроки, испытания, концерт ----------
 
-        private void ShowLessons() => ShowLessons(Math.Max(0, Lesson.All().ToList().FindIndex(l => !Profile.Lessons.Contains(l.Id))));
+        private static List<string> Chapters => Lesson.All().Select(l => l.Chapter).Distinct().ToList();
 
-        private void ShowLessons(int select)
+        /// <summary>Разделы школы. Выбран тот, где есть непройденный урок.</summary>
+        private void ShowLessons()
         {
+            ClearStage();
             goBack = ShowMain;
             IReadOnlyList<Lesson> lessons = Lesson.All();
+            List<string> chapters = Chapters;
             var items = new List<MenuItem>();
-            for (int i = 0; i < lessons.Count; i++)
+            foreach (string chapter in chapters)
             {
-                int index = i;
-                items.Add(new MenuItem(() => index + 1 + ". " + Text["lesson." + lessons[index].Id], () => OpenLesson(index)) { Note = Done(Profile.Lessons.Contains(lessons[index].Id)) });
+                List<Lesson> own = lessons.Where(l => l.Chapter == chapter).ToList();
+                int passed = own.Count(l => Profile.Lessons.Contains(l.Id));
+                items.Add(new MenuItem(() => Text["chapter." + chapter], () => ShowChapter(chapter, -1)) { Note = passed == own.Count ? Done(true) : passed + " / " + own.Count });
             }
             items.Add(Item("echo", ShowEcho));
             items.Add(Item("plan", ShowPlan));
             items.Add(Item("menu.back", ShowMain));
-            Screen.ShowMenu(Text["menu.training"], Text.Format("training.hint", Lesson.PassAccuracy * 100), items, select);
+            Lesson next = lessons.FirstOrDefault(l => !Profile.Lessons.Contains(l.Id));
+            Screen.ShowMenu(Text["menu.training"], Text.Format("training.hint", Lesson.PassAccuracy * 100), items, next == null ? 0 : chapters.IndexOf(next.Chapter));
+        }
+
+        private void ShowChapter(string chapter, int lesson)
+        {
+            ClearStage();
+            goBack = ShowLessons;
+            IReadOnlyList<Lesson> lessons = Lesson.All();
+            List<int> own = Enumerable.Range(0, lessons.Count).Where(i => lessons[i].Chapter == chapter).ToList();
+            List<MenuItem> items = own.Select(i => new MenuItem(() => i + 1 + ". " + Text["lesson." + lessons[i].Id], () => OpenLesson(i)) { Note = Done(Profile.Lessons.Contains(lessons[i].Id)) }).ToList();
+            items.Add(Item("menu.back", ShowLessons));
+            int select = lesson >= 0 ? own.IndexOf(lesson) : own.FindIndex(i => !Profile.Lessons.Contains(lessons[i].Id));
+            Screen.ShowMenu(Text["chapter." + chapter], Text["chapter." + chapter + ".text"], items, Math.Max(0, select));
         }
 
         private string Done(bool done) => done ? "✓ " + Text["done"] : "";
@@ -279,7 +284,8 @@ namespace SymphonyVR.Runtime
         private void OpenLesson(int index)
         {
             Lesson lesson = Lesson.All()[index];
-            goBack = () => ShowLessons(index);
+            ClearStage();
+            goBack = () => ShowChapter(lesson.Chapter, index);
             Audio.Request(lesson.Track);
             var titled = new Track(MapTools.Copy(lesson.Track.Map), lesson.Track.AudioId, lesson.Track.Render);
             titled.Map.Title = Text["lesson." + lesson.Id];
@@ -287,7 +293,7 @@ namespace SymphonyVR.Runtime
             {
                 Item("practice.start", () => Play(new Performance
                 {
-                    Track = titled, Exit = () => ShowLessons(index),
+                    Track = titled, Exit = () => OpenLesson(index),
                     Completed = r =>
                     {
                         if (!Lesson.Passed(r)) return Text.Format("lesson.failed", Lesson.PassAccuracy * 100);
@@ -296,6 +302,7 @@ namespace SymphonyVR.Runtime
                     },
                     Next = () => Lesson.Passed(LastReport) && index + 1 < Lesson.All().Count ? new List<MenuItem> { Item("lesson.next", () => OpenLesson(index + 1)) } : new List<MenuItem>()
                 })),
+                Item("lesson.show", () => Play(new Performance { Track = titled, Listen = true, ShowNotes = true, Exit = () => OpenLesson(index), Finished = () => OpenLesson(index) })),
                 Item("menu.back", goBack)
             }, 0);
         }

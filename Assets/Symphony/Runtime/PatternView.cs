@@ -9,13 +9,13 @@ using UnityEngine.UI;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Мастерская ритмов: сетка шагов для пяти инструментов и строка баса. Рисунок звучит по кругу,
+    /// Мастерская ритмов: сетка шагов для семи инструментов и строка баса. Рисунок звучит по кругу,
     /// правки слышны сразу, удары по барабанам во время звучания добавляются новым слоем.
     /// </summary>
     public sealed class PatternView : MonoBehaviour
     {
-        private const float Left = -470, Right = 610, Top = 230, RowHeight = 62;
-        private const int Rows = 6, BarsPerPage = 2;
+        private const float Left = -470, Right = 610, Top = 236, RowHeight = 50;
+        private const int Drums = 7, Rows = Drums + 1, BarsPerPage = 2;
         private static readonly string[] Notes = { "A", "A#", "B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#" };
 
         private SymphonyApp app;
@@ -48,7 +48,7 @@ namespace SymphonyVR.Runtime
             status = ScreenView.Label(font, transform, 18, TextAnchor.UpperLeft, new Vector2(-10, 282), new Vector2(1180, 28), ScreenView.Muted);
             grid = Timeline.Create(transform, Draw);
             for (int i = 0; i < Rows; i++)
-                labels.Add(ScreenView.Label(font, transform, 18, TextAnchor.MiddleRight, new Vector2(Left - 75, Top - RowHeight * (i + 0.5f)), new Vector2(130, 30), i < 5 ? StageView.Colors[InstrumentIds.Basic[i]] : ScreenView.Ink));
+                labels.Add(ScreenView.Label(font, transform, 18, TextAnchor.MiddleRight, new Vector2(Left - 75, Top - RowHeight * (i + 0.5f)), new Vector2(130, 30), i < Drums ? StageView.Colors[InstrumentIds.All[i]] : ScreenView.Ink));
             for (int i = 0; i < BarsPerPage; i++) bass.Add(ScreenView.Label(font, transform, 20, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(300, 30), ScreenView.Ink));
             buttons = new ButtonRow(font, transform, -190, new (Func<string>, Action)[]
             {
@@ -70,7 +70,7 @@ namespace SymphonyVR.Runtime
             confirmExit = false;
             note = "";
             gameObject.SetActive(true);
-            for (int i = 0; i < Rows; i++) labels[i].text = app.Text[i < 5 ? "instrument." + InstrumentIds.Basic[i] : "pattern.bass"];
+            for (int i = 0; i < Rows; i++) labels[i].text = app.Text[i < Drums ? "instrument." + InstrumentIds.All[i] : "pattern.bass"];
             hint.text = app.Text["pattern.hint"];
         }
 
@@ -168,7 +168,7 @@ namespace SymphonyVR.Runtime
             {
                 int bar = Page * BarsPerPage + i;
                 bass[i].text = bar >= song.Bars ? "" : song.Bass[bar] == int.MinValue ? "—" : Notes[((song.Bass[bar] % 12) + 12) % 12] + (song.Bass[bar] < 0 ? "₋" : song.Bass[bar] >= 12 ? "⁺" : "");
-                bass[i].rectTransform.anchoredPosition = new Vector2(Left + StepWidth * song.StepsPerBar * (i + 0.5f), Top - RowHeight * 5.5f);
+                bass[i].rectTransform.anchoredPosition = new Vector2(Left + StepWidth * song.StepsPerBar * (i + 0.5f), Top - RowHeight * (Drums + 0.5f));
             }
             grid.SetVerticesDirty();
         }
@@ -179,7 +179,7 @@ namespace SymphonyVR.Runtime
             if (time < 0) return;
             int now = (int)(time / song.StepSeconds);
             for (; lastStep < now; lastStep++)
-                foreach (string instrument in InstrumentIds.Basic)
+                foreach (string instrument in InstrumentIds.All)
                     if (song.Hits.Contains((instrument, (lastStep + 1) % song.Steps))) app.Audio.PlayDrum(instrument, app.View.transform.position, (lastStep + 1) % PatternSong.StepsPerBeat == 0 ? 0.9 : 0.7);
             step = now % song.Steps;
         }
@@ -193,9 +193,9 @@ namespace SymphonyVR.Runtime
             if (k.escapeKey.wasPressedThisFrame) { Exit(); return; }
             int side = app.Desktop.MenuSide;
             if (app.Desktop.MenuStep != 0) row = (row + app.Desktop.MenuStep + Rows) % Rows;
-            if (row == 5 && app.Desktop.Confirm) CycleBass(step / song.StepsPerBar, 1);
-            else if (app.Desktop.Confirm) Edit(() => song.Toggle(InstrumentIds.Basic[row], step));
-            if (!playing && side != 0) step = (step + side * (row == 5 ? song.StepsPerBar : 1) + song.Steps) % song.Steps;
+            if (row == Drums && app.Desktop.Confirm) CycleBass(step / song.StepsPerBar, 1);
+            else if (app.Desktop.Confirm) Edit(() => song.Toggle(InstrumentIds.All[row], step));
+            if (!playing && side != 0) step = (step + side * (row == Drums ? song.StepsPerBar : 1) + song.Steps) % song.Steps;
         }
 
         // Ноты баса от E до E и пауза: удобный для игры диапазон.
@@ -223,11 +223,11 @@ namespace SymphonyVR.Runtime
             int at = FirstStep + column;
             row = r;
             if (!playing) step = at;
-            if (r == 5) CycleBass(at / song.StepsPerBar, right ? -1 : 1);
+            if (r == Drums) CycleBass(at / song.StepsPerBar, right ? -1 : 1);
             else if (click)
             {
-                Edit(() => song.Toggle(InstrumentIds.Basic[r], at));
-                if (!playing && song.Hits.Contains((InstrumentIds.Basic[r], at))) app.Audio.PlayDrum(InstrumentIds.Basic[r], app.View.transform.position, 0.8);
+                Edit(() => song.Toggle(InstrumentIds.All[r], at));
+                if (!playing && song.Hits.Contains((InstrumentIds.All[r], at))) app.Audio.PlayDrum(InstrumentIds.All[r], app.View.transform.position, 0.8);
             }
         }
 
@@ -239,18 +239,18 @@ namespace SymphonyVR.Runtime
             {
                 float x = Left + i * w;
                 bool beat = i % PatternSong.StepsPerBeat == 0, here = FirstStep + i == step;
-                for (int r = 0; r < 5; r++)
+                for (int r = 0; r < Drums; r++)
                 {
                     float y = Top - r * RowHeight;
-                    bool on = song.Hits.Contains((InstrumentIds.Basic[r], FirstStep + i));
-                    Color color = on ? StageView.Colors[InstrumentIds.Basic[r]] : new Color(1, 1, 1, here ? 0.2f : beat ? 0.1f : 0.05f);
+                    bool on = song.Hits.Contains((InstrumentIds.All[r], FirstStep + i));
+                    Color color = on ? StageView.Colors[InstrumentIds.All[r]] : new Color(1, 1, 1, here ? 0.2f : beat ? 0.1f : 0.05f);
                     if (here && r == row && !playing) Timeline.Quad(vh, x, y - RowHeight + 2, x + w, y, Color.white);
                     Timeline.Quad(vh, x + 2, y - RowHeight + 4, x + w - 2, y - 2, color);
                 }
                 if (i % song.StepsPerBar == 0)
                 {
-                    bool picked = row == 5 && step / song.StepsPerBar == (FirstStep + i) / song.StepsPerBar;
-                    Timeline.Quad(vh, x + 2, Top - 6 * RowHeight + 4, x + w * song.StepsPerBar - 2, Top - 5 * RowHeight - 4, new Color(0.25f, 0.8f, 0.95f, picked ? 0.35f : 0.15f));
+                    bool picked = row == Drums && step / song.StepsPerBar == (FirstStep + i) / song.StepsPerBar;
+                    Timeline.Quad(vh, x + 2, Top - Rows * RowHeight + 4, x + w * song.StepsPerBar - 2, Top - Drums * RowHeight - 4, new Color(0.25f, 0.8f, 0.95f, picked ? 0.35f : 0.15f));
                 }
             }
         }
