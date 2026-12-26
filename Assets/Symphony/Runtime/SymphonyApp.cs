@@ -165,6 +165,7 @@ namespace SymphonyVR.Runtime
             HideIdleCursor();
 
             Audio.MenuTick(mode == Mode.Menu);
+            UpdateNet();
             if (mode == Mode.Playing && Listening) UpdateListening();
             else if (mode == Mode.Playing) UpdatePlaying();
             else if (mode == Mode.FreePlay) UpdateFreePlay();
@@ -219,7 +220,7 @@ namespace SymphonyVR.Runtime
         private void UpdatePlaying()
         {
             headLostFor = Hands.HeadsetActive && !Hands.HeadTracked ? headLostFor + Time.unscaledDeltaTime : 0;
-            if (headLostFor > 1) { Pause(); return; }
+            if (headLostFor > 1 && !current.Net) { Pause(); return; }
             double time = Audio.Clock.Position;
             session.Update(time);
             Beatmap map = current.Track.Map;
@@ -245,10 +246,11 @@ namespace SymphonyVR.Runtime
                 Stage.MoveRival(rivalMotion, time);
             }
             duo?.Update(time);
+            if (current.Net) ShowPeer(time);
             RhythmEngine e = session.Engine;
             if (duo != null) Screen.ShowHud(duo.Score, 0, 1, "", Text.Format("hud.duo", duo.Players[0].Engine.Score, duo.Players[0].Engine.Combo, duo.Players[1].Engine.Score, duo.Players[1].Engine.Combo));
-            else Screen.ShowHud(e.Score, e.Combo, ScoreRules.Multiplier(e.Combo), Text.Format("hud.accuracy", e.Accuracy * 100), rival == null ? "" : Text.Format("hud.rival", rival.Engine.Score));
-            if (session.IsFinished) ShowResults();
+            else Screen.ShowHud(e.Score, e.Combo, ScoreRules.Multiplier(e.Combo), Text.Format("hud.accuracy", e.Accuracy * 100), current.Net ? Text.Format("hud.rival", net.PeerScore) : rival == null ? "" : Text.Format("hud.rival", rival.Engine.Score));
+            if (session.IsFinished && !(current.Net && WaitingForPeer())) ShowResults();
         }
 
         private void OnStruck(string instrument, double realTime, double velocity, string source)
@@ -263,6 +265,7 @@ namespace SymphonyVR.Runtime
                 var action = new GameAction(Audio.SongTimeAt(realTime), instrument, source, velocity);
                 session.Submit(action);
                 duo?.Submit(action);
+                if (current.Net) net.AddHit(new GameAction(action.Time - Profile.LatencyMs / 1000, instrument, source, velocity));
             }
             else if (mode == Mode.FreePlay) RecordFree(instrument, realTime, velocity);
             else if (mode == Mode.Pattern) Pattern.Strike(instrument, Audio.SongTimeAt(realTime));
@@ -290,6 +293,7 @@ namespace SymphonyVR.Runtime
             public Track Track;
             public RivalLevel Rival;
             public bool Duo;
+            public bool Net;                                   // соперник на другом компьютере
             public List<BeatmapNote> Calls;                    // «Эхо»: ноты скрыты, удары программы только слышны
             public bool Listen;                                // играет программа: концерт для слушателя или показ урока
             public bool ShowNotes;                             // при прослушивании показать дорожки и ноты
@@ -352,9 +356,19 @@ namespace SymphonyVR.Runtime
                 Stage.ShowRival(outfit, Shop.Find("drums", RivalKits[Math.Max(0, outfit) % RivalKits.Length]));
                 rivalMotion = new DrummerMotion(Stage.RivalPads, played);
             }
+            double lead = LeadIn;
+            if (current.Net)
+            {
+                Performance own = current;
+                Stage.ShowRival(net.PeerOutfit, Shop.Find("drums", net.PeerKit));
+                yield return WaitForPeer(own);
+                if (net == null || current != own || mode != Mode.Loading) yield break;
+                net.SetPhase(NetPhase.Playing);
+                lead = Math.Max(0.3, net.StartAt(Now) - Now);
+            }
             Screen.HideMenu();
             headLostFor = 0;
-            Audio.StartSong(LeadIn);
+            Audio.StartSong(lead);
             mode = Mode.Playing;
             goBack = Pause;
         }
@@ -362,6 +376,7 @@ namespace SymphonyVR.Runtime
         private void Pause()
         {
             if (mode != Mode.Playing) return;
+            if (current.Net) { AskToLeave(); return; }
             Audio.PauseSong();
             ShowPauseMenu();
         }
@@ -390,8 +405,8 @@ namespace SymphonyVR.Runtime
             goBack = Pause;
         }
 
-        private void OnApplicationFocus(bool focused) { if (!focused && SmokeFolder == null && Profile.PauseOnFocusLoss) Pause(); }
-        private void OnApplicationPause(bool paused) { if (paused) Pause(); }
+        private void OnApplicationFocus(bool focused) { if (!focused && SmokeFolder == null && Profile.PauseOnFocusLoss && !NetPlaying) Pause(); }
+        private void OnApplicationPause(bool paused) { if (paused && !NetPlaying) Pause(); }
 
         private void ClearStage()
         {
@@ -433,13 +448,13 @@ namespace SymphonyVR.Runtime
             Profile.Wardrobe.Add(coins);
             if (coins > 0) text += "\n" + Text.Format("shop.reward", coins, Profile.Wardrobe.Coins);
             awards.AddRange(Profile.UpdateAchievements());
-            foreach (string id in awards) text += "\n" + Text.Format("achievement.new", Text["achievement." + id]);
+            if (awards.Count > 0) text += "\n" + Text.Format(awards.Count == 1 ? "achievement.new" : "achievement.many", string.Join(", ", awards.Select(id => Text["achievement." + id])));
             Save();
             SaveReplay();
-            foreach (Advice a in Coach.Analyze(session.Engine).Take(3)) text += "\n• " + Describe(a);
+            foreach (Advice a in Coach.Analyze(session.Engine).Take(awards.Count > 0 ? 2 : 3)) text += "\n• " + Describe(a);
             goBack = current.Exit;
             List<MenuItem> items = current.Next?.Invoke() ?? new List<MenuItem>();
-            items.Add(Item("pause.restart", () => Play(current)));
+            if (!current.Net) items.Add(Item("pause.restart", () => Play(current)));
             items.Add(Item("menu.back", current.Exit));
             Screen.ShowMenu(current.Track.Map.Title, text, items, 0, figures);
             Screen.ShowHistogram(ErrorHistogram.From(session.Engine), Text.Format("results.histogram", ScoreRules.DefaultGoodMs));

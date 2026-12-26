@@ -47,6 +47,7 @@ namespace SymphonyVR.Runtime
         {
             ClearStage();
             StopTrying();
+            CloseNet();
             RestoreVenue();
             goBack = null;
             var items = new List<MenuItem>

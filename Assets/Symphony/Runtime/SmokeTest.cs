@@ -13,7 +13,7 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|look|input. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|look|input. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Часть input шлёт настоящие нажатия Windows: только она замечает, что сборка не слышит клавиатуру и мышь.
@@ -66,6 +66,7 @@ namespace SymphonyVR.Runtime
             if (part == "modes") { yield return Modes(); Finish(); yield break; }
             if (part == "shop") { yield return Store(); Finish(); yield break; }
             if (part == "record") { yield return Record(); Finish(); yield break; }
+            if (part.StartsWith("net")) { yield return Net(part == "nethost"); Finish(); yield break; }
             if (part == "create") { yield return Create(); Finish(); yield break; }
             if (part == "input") { yield return RealInput(); Finish(); yield break; }
             if (part == "look") { yield return Look(); Finish(); yield break; }
@@ -233,7 +234,7 @@ namespace SymphonyVR.Runtime
             yield return Choose("shop." + kind);
             List<Gear> shelf = Shop.Of(kind).ToList();
             int from = shelf.IndexOf(app.Profile.Wardrobe.Equipped(kind)), to = shelf.FindIndex(g => g.Id == id);
-            for (int i = from; i < to; i++) yield return Tap(Key.DownArrow);
+            for (int i = 0; i < Math.Abs(to - from); i++) yield return Tap(from < to ? Key.DownArrow : Key.UpArrow);
             yield return Tap(Key.Enter);
             if (!shelf[to].Premium) yield return Choose("yes");
             Check(app.Profile.Wardrobe.Equipped(kind).Id == id, "Предмет не поставлен: " + id);
@@ -242,6 +243,30 @@ namespace SymphonyVR.Runtime
             yield return new WaitForSecondsRealtime(1);
             yield return Shot("39-stage-" + id);
         }
+
+        /// <summary>Дуэль двух копий игры на этом компьютере: одна создаёт игру, вторая подключается. Обе играет робот.</summary>
+        private IEnumerator Net(bool host)
+        {
+            app.ShowMain();
+            yield return Choose("menu.rival");
+            yield return Choose("net");
+            if (host) { yield return Shot("50-net"); yield return Choose("net.host"); yield return Shot("51-wait"); }
+            else { yield return new WaitForSecondsRealtime(3); app.JoinNet(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, UdpLink.Port)); }
+            yield return WaitFor(() => app.Net != null && app.Net.Connected(Time.realtimeSinceStartupAsDouble), 40);
+            yield return new WaitForSecondsRealtime(0.5f);
+            if (host) { yield return Shot("52-lobby"); yield return Choose("net.start"); }
+            yield return WaitFor(() => app.IsPlaying, 40);
+            Check(app.Stage.RivalVisible, "Соперника по сети не видно.");
+            StartCoroutine(Later(14, "53-net-game"));
+            yield return Play(false);
+            yield return WaitFor(() => app.LastReport != null, 15);
+            Check(app.Net != null && app.Net.PeerHits.Count > 60 && app.Net.PeerScore > 0, "Удары соперника не пришли: " + (app.Net == null ? -1 : app.Net.PeerHits.Count));
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return Shot("54-net-result");
+            yield return new WaitForSecondsRealtime(host ? 3 : 1);
+        }
+
+        private IEnumerator Later(float seconds, string shot) { yield return new WaitForSecondsRealtime(seconds); yield return Shot(shot); }
 
         /// <summary>Студия звукозаписи: заготовка, новая дорожка, дубль клавишами, прослушивание, сохранение, WAV и карта.</summary>
         private IEnumerator Record()

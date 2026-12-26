@@ -21,9 +21,11 @@ namespace SymphonyVR.Runtime
 
         private void ShowRivals()
         {
+            CloseNet();
             goBack = ShowMain;
             List<MenuItem> items = Rivals.Select(level => Item("level." + level.Name, () => { chosenRival = level; duoChosen = false; ShowSongs(); })).ToList();
             items.Add(Item("duo", () => { chosenRival = null; duoChosen = true; ShowSongs(); }));
+            items.Add(Item("net", ShowNet));
             items.Add(Item("menu.back", ShowMain));
             string Keys(int player) => string.Join(", ", DuoSession.Parts[player].Select(id => Desktop.KeyName(InstrumentIds.IndexOf(id)) + " " + Text["instrument." + id]));
             Screen.ShowMenu(Text["menu.rival"], Text.Format("rival.hint", Keys(0), Keys(1)), items);

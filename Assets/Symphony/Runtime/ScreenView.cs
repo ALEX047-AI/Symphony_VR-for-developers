@@ -23,6 +23,8 @@ namespace SymphonyVR.Runtime
     public sealed class ScreenView : MonoBehaviour
     {
         public static readonly Color Accent = new Color(0.2f, 0.74f, 1f), Accent2 = new Color(0.6f, 0.36f, 1f), Ink = new Color(0.95f, 0.96f, 1f), Muted = new Color(0.64f, 0.69f, 0.82f), Back = new Color(0.016f, 0.02f, 0.046f);
+        // Строки почти непрозрачные: сцена за ними не должна мешать читать.
+        private static readonly Color RowBack = new Color(0.075f, 0.085f, 0.13f, 0.88f), RowCurrent = new Color(0.03f, 0.2f, 0.32f, 0.94f);
         private const float Width = 640, Height = 660, Bottom = -290;
         private const int Bars = 12;
 
@@ -339,7 +341,7 @@ namespace SymphonyVR.Runtime
             const float Gap = 10, High = 74;
             while (tiles.Count < amount)
             {
-                Image back = Panel(content, new Color(1, 1, 1, 0.06f));
+                Image back = Panel(content, RowBack);
                 Text value = Label(back.transform, 27, TextAnchor.MiddleLeft, new Vector2(14, 9), new Vector2(200, 34), Ink, new Vector2(0, 0.5f));
                 value.fontStyle = FontStyle.Bold;
                 tiles.Add(new Tile { Back = back, Value = value, Name = Label(back.transform, 14, TextAnchor.MiddleLeft, new Vector2(14, -19), new Vector2(200, 20), Muted, new Vector2(0, 0.5f)) });
@@ -359,7 +361,7 @@ namespace SymphonyVR.Runtime
 
         private Row CreateRow()
         {
-            var row = new Row { Back = Panel(content, new Color(1, 1, 1, 0.05f)) };
+            var row = new Row { Back = Panel(content, RowBack) };
             row.Root = row.Back.rectTransform;
             row.Group = row.Back.gameObject.AddComponent<CanvasGroup>();
             row.Picture = Raw(row.Root, null);
@@ -436,7 +438,7 @@ namespace SymphonyVR.Runtime
                 MenuItem item = items[index];
                 bool current = index == selected;
                 Place(row.Root, new Vector2(0, 0.5f), new Vector2(0, rowsTop - rowHeight * (i + 0.5f)), new Vector2(Width - (items.Count > visible ? 18 : 0), rowHeight - 6));
-                row.Back.color = current ? new Color(Accent.r, Accent.g, Accent.b, 0.24f) : new Color(1, 1, 1, 0.05f);
+                row.Back.color = current ? RowCurrent : RowBack;
 
                 bool image = item.Image != null, icon = !image && Icons.Has(item.Icon);
                 row.Picture.gameObject.SetActive(image || icon);
