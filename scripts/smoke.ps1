@@ -1,7 +1,8 @@
 # Проверка собранной Windows-версии: робот проходит игру событиями клавиатуры.
+# Часть input нажимает настоящие клавиши и мышь Windows, поэтому идёт отдельно; около минуты компьютер трогать нельзя.
 # Сначала композиция целиком (одна, чтобы измерения кадров были честными), затем режимы и творчество одновременно.
 # Снимки для сайта и документов: smoke.ps1 -Parts look -Photo (1920x1080, без подстройки размера картинки).
-param([string]$Exe, [string[]]$Parts = @('song', 'modes', 'create'), [switch]$Photo)
+param([string]$Exe, [string[]]$Parts = @('input', 'song', 'modes', 'create'), [switch]$Photo)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $root = Split-Path $PSScriptRoot
@@ -18,13 +19,13 @@ function Start-Part([string]$Part) {
 }
 
 function Wait-Part([string]$Part, $Game) {
-    if (-not $Game.WaitForExit(150000)) { $Game.Kill(); Write-Output "$Part`: не завершилась за 150 с"; $script:failed++; return }
+    if (-not $Game.WaitForExit(240000)) { $Game.Kill(); Write-Output "$Part`: не завершилась за 240 с"; $script:failed++; return }
     $result = "$root/Logs/smoke/$Part/smoke.txt"
     if (Test-Path $result) { Get-Content $result } else { Write-Output "$Part`: нет результата, журнал Logs/smoke-$Part.log" }
     if ($Game.ExitCode -ne 0) { $script:failed++ }
 }
 
-if ($Parts -contains 'song') { Wait-Part 'song' (Start-Part 'song') }
-$rest = $Parts | Where-Object { $_ -ne 'song' } | ForEach-Object { [pscustomobject]@{ Part = $_; Game = (Start-Part $_) } }
+foreach ($one in 'input', 'song') { if ($Parts -contains $one) { Wait-Part $one (Start-Part $one) } }
+$rest = $Parts | Where-Object { $_ -notin 'input', 'song' } | ForEach-Object { [pscustomobject]@{ Part = $_; Game = (Start-Part $_) } }
 $rest | ForEach-Object { Wait-Part $_.Part $_.Game }
 exit [int]($failed -gt 0)

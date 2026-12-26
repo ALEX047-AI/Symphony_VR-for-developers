@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SymphonyVR.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -14,7 +15,10 @@ namespace SymphonyVR.Runtime
         private static readonly string[] Pads = { "buttonSouth", "buttonWest", "leftShoulder", "buttonEast", "rightShoulder" };
         private readonly List<InputAction> drumActions = new List<InputAction>();
         private InputActionMap map;
-        private InputAction up, down, left, right, confirm, back;
+        private InputAction up, down, left, right, confirm, accept, back;
+        private const float RepeatDelay = 0.4f, RepeatStep = 0.09f;
+        private int stepFrame = -1, menuStep, menuSide;
+        private float repeatAt;
         private string typed;
         private int typingSince;
         private Action<string> typing;
@@ -22,16 +26,35 @@ namespace SymphonyVR.Runtime
 
         /// <summary>Инструмент, системное время события, источник.</summary>
         public event Action<string, double, string> Struck;
-        public int MenuSide => left.WasPressedThisFrame() ? -1 : right.WasPressedThisFrame() ? 1 : 0;
+        public int MenuSide { get { ReadArrows(); return menuSide; } }
         public bool Typing => typing != null;
         public Vector2 Pointer => Mouse.current == null ? new Vector2(-1, -1) : Mouse.current.position.ReadValue();
         public bool Clicked => Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
         public float Wheel => Mouse.current == null ? 0 : Mouse.current.scroll.ReadValue().y;
         public bool StatsToggled => Keyboard.current != null && Keyboard.current.f3Key.wasPressedThisFrame;
-        public int MenuStep => up.WasPressedThisFrame() ? -1 : down.WasPressedThisFrame() ? 1 : 0;
-        public bool Confirm => confirm.WasPressedThisFrame();
+        public int MenuStep { get { ReadArrows(); return menuStep; } }
+        /// <summary>Alt+Enter переключает полный экран и не нажимает строку меню.</summary>
+        public bool Confirm => confirm.WasPressedThisFrame() && !Alt;
+        /// <summary>В меню строку открывает и пробел; при вводе текста и в редакторах он занят другим.</summary>
+        public bool Accept => Confirm || accept.WasPressedThisFrame();
+        public bool FullScreenToggled => Keyboard.current != null && Keyboard.current.f11Key.wasPressedThisFrame;
+        private static bool Alt => Keyboard.current != null && Keyboard.current.altKey.isPressed;
         public bool Back => back.WasPressedThisFrame();
         public bool Rebinding { get; private set; }
+
+        // Удержанная стрелка листает дальше. Значение считается один раз за кадр: его читают несколько экранов.
+        private void ReadArrows()
+        {
+            if (stepFrame == Time.frameCount) return;
+            stepFrame = Time.frameCount;
+            menuStep = up.WasPressedThisFrame() ? -1 : down.WasPressedThisFrame() ? 1 : 0;
+            menuSide = left.WasPressedThisFrame() ? -1 : right.WasPressedThisFrame() ? 1 : 0;
+            if (menuStep != 0 || menuSide != 0) { repeatAt = Time.unscaledTime + RepeatDelay; return; }
+            if (Time.unscaledTime < repeatAt) return;
+            menuStep = up.IsPressed() ? -1 : down.IsPressed() ? 1 : 0;
+            menuSide = menuStep != 0 ? 0 : left.IsPressed() ? -1 : right.IsPressed() ? 1 : 0;
+            repeatAt = Time.unscaledTime + RepeatStep;
+        }
 
         private void Awake()
         {
@@ -53,7 +76,8 @@ namespace SymphonyVR.Runtime
             down = Button("down", "<Keyboard>/downArrow", "<Gamepad>/dpad/down");
             left = Button("left", "<Keyboard>/leftArrow", "<Gamepad>/dpad/left");
             right = Button("right", "<Keyboard>/rightArrow", "<Gamepad>/dpad/right");
-            confirm = Button("confirm", "<Keyboard>/enter", "<Gamepad>/start");
+            confirm = Button("confirm", "<Keyboard>/enter", "<Keyboard>/numpadEnter", "<Gamepad>/start");
+            accept = Button("accept", "<Keyboard>/space");
             back = Button("back", "<Keyboard>/escape", "<Gamepad>/select");
             string saved = SymphonyApp.SmokeFolder == null ? PlayerPrefs.GetString(BindingsKey, "") : "";
             if (saved.Length > 0) map.LoadBindingOverridesFromJson(saved);
@@ -95,7 +119,12 @@ namespace SymphonyVR.Runtime
             done();
         }
 
-        public string KeyName(int instrument) => drumActions[instrument].GetBindingDisplayString(0);
+        /// <summary>Буква на клавише латиницей: при русской раскладке система назвала бы клавишу A буквой «Ф».</summary>
+        public string KeyName(int instrument)
+        {
+            string key = drumActions[instrument].bindings[0].effectivePath.Split('/').Last();
+            return key.Length == 1 ? key.ToUpperInvariant() : drumActions[instrument].GetBindingDisplayString(0);
+        }
 
         public void Rebind(int instrument, Action done)
         {

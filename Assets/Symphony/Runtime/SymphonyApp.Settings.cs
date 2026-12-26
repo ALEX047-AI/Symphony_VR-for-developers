@@ -60,7 +60,8 @@ namespace SymphonyVR.Runtime
             if (!Hands.HeadsetActive && !Application.isMobilePlatform)
             {
                 items.Insert(1, Choice(() => Text.Format("settings.camera", Text["camera." + Profile.CameraView]), side => { Profile.CameraView = Turn(PlayerProfile.CameraViews, Profile.CameraView, side); Commit(p); }));
-                items.Add(Choice(() => Text.Format("settings.fullscreen", YesNo(UnityEngine.Screen.fullScreen)), side => { SetScreen(UnityEngine.Screen.width, UnityEngine.Screen.height, !UnityEngine.Screen.fullScreen); }));
+                items.Add(Choice(() => Text.Format("settings.fullscreen", YesNo(UnityEngine.Screen.fullScreen)), side => ToggleFullScreen()));
+                items.Add(Switch(() => Text.Format("settings.keyhints", YesNo(Profile.KeyHints)), () => Profile.KeyHints = !Profile.KeyHints, p));
                 items.Add(Choice(() => Text.Format("settings.resolution", UnityEngine.Screen.width, UnityEngine.Screen.height), side =>
                 {
                     List<(int W, int H)> sizes = UnityEngine.Screen.resolutions.Select(r => (r.width, r.height)).Append((1280, 720)).Where(r => r.Item1 >= 960).Distinct().OrderBy(r => r.Item1 * r.Item2).ToList();
@@ -70,6 +71,15 @@ namespace SymphonyVR.Runtime
                 }));
             }
             Page("settings.picture", ShowSettings, items.ToArray());
+        }
+
+        /// <summary>F11: весь экран в родном размере или окно, которое на нём помещается.</summary>
+        private void ToggleFullScreen()
+        {
+            DisplayInfo display = UnityEngine.Screen.mainWindowDisplayInfo;
+            if (!UnityEngine.Screen.fullScreen) SetScreen(display.width, display.height, true);
+            else if (display.width > 1700 && display.height > 1000) SetScreen(1600, 900, false);
+            else SetScreen(1280, 720, false);
         }
 
         // Новый размер окна Unity применяет в конце кадра, поэтому строки меню обновляются чуть позже.

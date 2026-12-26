@@ -228,6 +228,43 @@ namespace SymphonyVR.Runtime
             scaler.matchWidthOrHeight = 1;
         }
 
+        // ---------- Подписи клавиш ----------
+
+        private readonly List<Image> keys = new List<Image>();
+
+        /// <summary>Буквы на барабанах: новичок сразу видит, какую клавишу нажимать.</summary>
+        public void ShowKeys(bool shown, Camera view, List<StrikePad> pads, Func<int, string> name)
+        {
+            while (keys.Count < pads.Count)
+            {
+                Image back = Panel(transform, Color.clear);
+                back.transform.SetAsFirstSibling();
+                Place(back.rectTransform, Vector2.zero, Vector2.zero, new Vector2(38, 38));
+                back.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                Label(back.transform, 23, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(120, 38), Color.white).fontStyle = FontStyle.Bold;
+                keys.Add(back);
+            }
+            for (int i = 0; i < keys.Count; i++)
+            {
+                keys[i].gameObject.SetActive(shown);
+                if (!shown) continue;
+                StrikePad pad = pads[i];
+                Vector3 center = pad.Center.ToUnity(), near = view.transform.position - center;
+                near.y = 0;
+                keys[i].rectTransform.position = (Vector2)view.WorldToScreenPoint(center + near.normalized * (float)pad.Radius * 0.62f);
+                Color tint = StageView.Colors[pad.Instrument];
+                keys[i].color = new Color(tint.r * 0.35f, tint.g * 0.35f, tint.b * 0.35f, 0.82f);
+                Text label = keys[i].GetComponentInChildren<Text>();
+                string text = name(((IList<string>)InstrumentIds.Basic).IndexOf(pad.Instrument));
+                if (label.text == text) continue;
+                label.text = text;
+                keys[i].rectTransform.sizeDelta = new Vector2(Mathf.Max(38, label.preferredWidth + 18), 38);
+            }
+        }
+
+        /// <summary>Середина строки меню на экране; для проверки мышью.</summary>
+        public Vector2 RowPoint(int index) => rows[index - first].Root.TransformPoint(rows[index - first].Root.rect.center);
+
         // ---------- Меню ----------
 
         /// <summary>Картинка справа от меню; исчезает вместе с этим экраном меню.</summary>

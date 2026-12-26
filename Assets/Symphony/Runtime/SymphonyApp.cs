@@ -153,12 +153,16 @@ namespace SymphonyVR.Runtime
             if (mode == Mode.Lab) Lab.Tick();
             Hands.Tick();
             if (Desktop.StatsToggled) Screen.ToggleStats();
+            if (Desktop.FullScreenToggled) ToggleFullScreen();
+            HideIdleCursor();
 
             if (mode == Mode.Playing) UpdatePlaying();
             else if (mode == Mode.FreePlay) UpdateFreePlay();
             else if (mode == Mode.Calibration && Audio.Clock.Position > CalibrationBeat * CalibrationBeats) FinishCalibration();
             if (mode != Mode.Playing && mode != Mode.Paused) Stage.ShowBeat(Time.timeAsDouble * 1.2, 4, false);
             TurnView();
+            bool striking = mode == Mode.Playing || mode == Mode.Calibration || (mode == Mode.FreePlay && !Screen.MenuVisible);
+            Screen.ShowKeys(striking && Profile.KeyHints && !Hands.HeadsetActive && !Application.isMobilePlatform, View, Stage.Pads, Desktop.KeyName);
             if (Desktop.Rebinding || Desktop.Typing || mode == Mode.Diagnostics || mode == Mode.Pattern || mode == Mode.Lab || (mode == Mode.Studio && !Screen.MenuVisible)) return;
 
             bool overMenu = Screen.PointerTick(Desktop.Pointer, Desktop.Clicked && mode != Mode.Loading, Desktop.Wheel);
@@ -166,7 +170,18 @@ namespace SymphonyVR.Runtime
             if (clicked != null) OnStruck(clicked, Time.realtimeSinceStartupAsDouble, 0.8, "mouse");
             else if ((Desktop.Back || Hands.Back) && goBack != null) goBack();
             else if (mode != Mode.Playing && mode != Mode.Loading)
-                Screen.Navigate(Desktop.MenuStep + Hands.MenuStep, Desktop.MenuSide + Hands.MenuSide, Desktop.Confirm || Hands.Confirm);
+                Screen.Navigate(Desktop.MenuStep + Hands.MenuStep, Desktop.MenuSide + Hands.MenuSide, Desktop.Accept || Hands.Confirm);
+        }
+
+        private Vector2 cursorAt;
+        private float cursorMoved;
+
+        // Неподвижный указатель не закрывает дорожки нот.
+        private void HideIdleCursor()
+        {
+            if (Hands.HeadsetActive || Application.isMobilePlatform) return;
+            if ((Desktop.Pointer - cursorAt).sqrMagnitude > 4 || Desktop.Clicked) { cursorAt = Desktop.Pointer; cursorMoved = Time.unscaledTime; }
+            Cursor.visible = mode != Mode.Playing || Time.unscaledTime - cursorMoved < 2;
         }
 
         // Пока меню открыто слева, камера повёрнута так, чтобы установка была видна справа.

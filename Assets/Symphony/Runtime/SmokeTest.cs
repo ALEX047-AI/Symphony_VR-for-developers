@@ -13,9 +13,10 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|look. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|look|input. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
+    /// Часть input шлёт настоящие нажатия Windows: только она замечает, что сборка не слышит клавиатуру и мышь.
     /// Это робот, а не игрок: его точность не говорит об удобстве игры.
     /// </summary>
     public sealed class SmokeTest : MonoBehaviour
@@ -39,7 +40,13 @@ namespace SymphonyVR.Runtime
             Directory.CreateDirectory(SymphonyApp.SmokeFolder);
             Application.runInBackground = true;
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
-            keyboard = InputSystem.AddDevice<Keyboard>("Smoke keyboard");
+            real = Environment.GetCommandLineArgs().Contains("input");
+            if (!real)
+            {
+                // Чужая мышь над окном не должна менять выбор робота.
+                foreach (InputDevice device in InputSystem.devices.ToList()) InputSystem.DisableDevice(device);
+                keyboard = InputSystem.AddDevice<Keyboard>("Smoke keyboard");
+            }
             Application.logMessageReceived += OnLog;
         }
 
@@ -58,6 +65,7 @@ namespace SymphonyVR.Runtime
             part = at >= 0 && at + 1 < args.Length ? args[at + 1] : "song";
             if (part == "modes") { yield return Modes(); Finish(); yield break; }
             if (part == "create") { yield return Create(); Finish(); yield break; }
+            if (part == "input") { yield return RealInput(); Finish(); yield break; }
             if (part == "look") { yield return Look(); Finish(); yield break; }
             yield return Shot("01-menu");
             yield return Choose("menu.play");
@@ -349,15 +357,131 @@ namespace SymphonyVR.Runtime
 
         private void Send()
         {
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState(held.Keys.ToArray()));
+            if (real)
+            {
+                foreach (Key key in down.Except(held.Keys).ToList()) { Press(key, false); down.Remove(key); }
+                foreach (Key key in held.Keys.Except(down).ToList()) { Press(key, true); down.Add(key); }
+            }
+            else InputSystem.QueueStateEvent(keyboard, new KeyboardState(held.Keys.ToArray()));
         }
 
         private IEnumerator Tap(Key key, float hold = 0.1f)
         {
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+            if (real) Press(key, true); else InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
             yield return new WaitForSecondsRealtime(hold);
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            if (real) Press(key, false); else InputSystem.QueueStateEvent(keyboard, new KeyboardState());
             yield return new WaitForSecondsRealtime(hold * 3);
+        }
+
+        // ---------- Настоящие клавиатура и мышь ----------
+
+        private bool real;
+        private readonly HashSet<Key> down = new HashSet<Key>();
+        private static readonly Dictionary<Key, byte> Codes = new Dictionary<Key, byte>
+        {
+            [Key.A] = 0x41, [Key.S] = 0x53, [Key.D] = 0x44, [Key.F] = 0x46, [Key.G] = 0x47, [Key.Enter] = 0x0D, [Key.Escape] = 0x1B, [Key.Space] = 0x20, [Key.Backspace] = 0x08,
+            [Key.UpArrow] = 0x26, [Key.DownArrow] = 0x28, [Key.LeftArrow] = 0x25, [Key.RightArrow] = 0x27, [Key.Digit4] = 0x34, [Key.Digit2] = 0x32, [Key.F11] = 0x7A
+        };
+
+#if UNITY_STANDALONE_WIN
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void keybd_event(byte code, byte scan, uint flags, UIntPtr extra);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint type);
+#else
+        private static void keybd_event(byte code, byte scan, uint flags, UIntPtr extra) { }
+        private static void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra) { }
+        private static uint MapVirtualKey(uint code, uint type) => 0;
+#endif
+
+        // Нажатие уходит тому окну, которое впереди, поэтому без фокуса робот ничего не шлёт. Отпускание шлётся всегда, чтобы клавиша не залипла.
+        private void Press(Key key, bool pressed)
+        {
+            if (pressed && !Focused()) return;
+            uint arrow = key == Key.UpArrow || key == Key.DownArrow || key == Key.LeftArrow || key == Key.RightArrow ? 1u : 0u;
+            keybd_event(Codes[key], (byte)MapVirtualKey(Codes[key], 0), arrow | (pressed ? 0u : 2u), UIntPtr.Zero);
+        }
+
+        private bool Focused()
+        {
+            if (!Application.isFocused && !errors.Contains(NoFocus)) errors.Add(NoFocus);
+            return Application.isFocused;
+        }
+
+        private const string NoFocus = "Окно игры потеряло фокус: не трогайте компьютер во время этой проверки.";
+
+        private IEnumerator Point(Vector2 target, bool click)
+        {
+            if (!Focused()) yield break;
+            Mouse.current.WarpCursorPosition(target);
+            yield return new WaitForSecondsRealtime(0.1f);
+            mouse_event(1, 1, 0, 0, UIntPtr.Zero); // настоящее движение на один пиксель
+            yield return new WaitForSecondsRealtime(0.2f);
+            if (!click || !Focused()) yield break;
+            mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+            yield return new WaitForSecondsRealtime(0.08f);
+            mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+            yield return new WaitForSecondsRealtime(0.3f);
+        }
+
+        private int RowOf(string key) => app.Screen.Items.ToList().FindIndex(i => i.Label().StartsWith(app.Text[key].Split('{')[0]));
+
+        private IEnumerator RealInput()
+        {
+            yield return WaitFor(() => Application.isFocused, 5);
+            if (!Focused()) yield break;
+            var strikes = new List<string>();
+            app.Struck += (id, time, velocity, source) => strikes.Add(source + ":" + id);
+
+            yield return Tap(Key.DownArrow);
+            Check(app.Screen.Selected == 1, "Стрелка вниз не сдвинула выбор.");
+            if (errors.Count > 0) yield break; // дальше проверять нечего: ввод не доходит
+            yield return Tap(Key.DownArrow, 0.8f);
+            Check(app.Screen.Selected >= 4, "Удержанная стрелка не листает меню.");
+
+            int free = RowOf("menu.free");
+            yield return Point(app.Screen.RowPoint(free), false);
+            Check(app.Screen.Selected == free, "Мышь не выбирает строку меню.");
+            yield return Point(app.Screen.RowPoint(free), true);
+            Check(!app.Screen.MenuVisible, "Щелчок не открыл свободную игру.");
+            strikes.Clear();
+            foreach (Key key in DrumKeys) yield return Tap(key, 0.05f);
+            Check(strikes.SequenceEqual(InstrumentIds.Basic.Select(id => "keyboard:" + id)), "Клавиши барабанов: " + string.Join(", ", strikes));
+            strikes.Clear();
+            foreach (StrikePad pad in app.Stage.Pads) yield return Point(app.View.WorldToScreenPoint(pad.Center.ToUnity()), true);
+            Check(strikes.SequenceEqual(app.Stage.Pads.Select(p => "mouse:" + p.Instrument)), "Щелчки по барабанам: " + string.Join(", ", strikes));
+            yield return Shot("30-free-keys");
+            yield return Tap(Key.Escape);
+            Check(app.Screen.MenuVisible, "Esc не открыл меню.");
+
+            app.ShowMain();
+            yield return Choose("menu.composer");
+            yield return Choose("composer.type");
+            for (int i = 0; i < 6; i++) yield return Tap(Key.Backspace, 0.03f);
+            yield return Tap(Key.Digit4, 0.03f);
+            yield return Tap(Key.Digit2, 0.03f);
+            yield return Tap(Key.Enter);
+            Check(app.Screen.Items.Any(i => i.Label() == app.Text.Format("composer.number", 42)), "Номер не введён с клавиатуры.");
+            yield return Shot("31-typed");
+
+            bool full = UnityEngine.Screen.fullScreen;
+            for (int i = 0; i < 2; i++)
+            {
+                yield return Tap(Key.F11);
+                yield return new WaitForSecondsRealtime(1.2f);
+                full = !full;
+                Check(UnityEngine.Screen.fullScreen == full, "F11 не переключил полный экран.");
+                yield return Shot("32-screen-" + i);
+            }
+
+            app.ShowMain();
+            yield return Choose("menu.play");
+            yield return Tap(Key.Space);
+            yield return Tap(Key.Space);
+            yield return WaitFor(() => app.IsPlaying, 20);
+            yield return Play(true);
+            yield return WaitFor(() => app.LastReport != null, 10);
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return Shot("33-results");
         }
 
         private IEnumerator WaitFor(Func<bool> done, float seconds)
@@ -379,7 +503,7 @@ namespace SymphonyVR.Runtime
             SessionReport r = app.LastReport;
             int count = app.CurrentMap == null ? 0 : app.CurrentMap.Notes.Count;
             // Порог намеренно ниже ста процентов: рывок кадра на загруженной машине не является дефектом игры.
-            bool ok = errors.Count == 0 && (part != "song" || (r != null && r.Miss <= count * 0.02 && sync < 0.08));
+            bool ok = errors.Count == 0 && ((part != "song" && part != "input") || (r != null && r.Miss <= count * 0.02 && sync < 0.08));
             frames.Sort();
             double At(double p) => frames.Count == 0 ? 0 : frames[(int)((frames.Count - 1) * p)] * 1000;
             var lines = new List<string>

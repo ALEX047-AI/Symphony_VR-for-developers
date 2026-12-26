@@ -36,6 +36,8 @@ namespace SymphonyVR.Core
         /// <summary>Ракурс на компьютере: player, top или stage.</summary>
         public string CameraView = "player";
         public bool LowQuality;
+        /// <summary>Буквы клавиш на барабанах, только на компьютере.</summary>
+        public bool KeyHints = true;
         public static readonly string[] CameraViews = { "player", "top", "stage" };
         public string Venue = "arena";
         public bool LowDetail;
@@ -88,7 +90,7 @@ namespace SymphonyVR.Core
         {
             ["profileVersion"] = CurrentVersion, ["language"] = Language, ["musicVolume"] = MusicVolume, ["drumVolume"] = DrumVolume,
             ["latencyMs"] = LatencyMs, ["masterVolume"] = MasterVolume, ["clickVolume"] = ClickVolume, ["visualOffsetMs"] = VisualOffsetMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
-            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(),
+            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["keyHints"] = KeyHints, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(),
             ["favorites"] = List(Favorites), ["lessons"] = List(Lessons), ["challenges"] = List(Challenges), ["achievements"] = List(Achievements),
             ["history"] = History.Select(h => (object)new Dictionary<string, object>
                 { ["trackId"] = h.TrackId, ["score"] = h.Score, ["accuracy"] = h.Accuracy, ["meanErrorMs"] = h.MeanErrorMs, ["stdDevMs"] = h.StdDevMs, ["weak"] = h.Weak, ["date"] = h.Date }).ToList(),
@@ -110,7 +112,7 @@ namespace SymphonyVR.Core
                 LatencyMs = Clamp(Json.Num(o, "latencyMs", 0), -300, 300), NoteSpeed = Clamp(Json.Num(o, "noteSpeed", 1), 0.5, 3),
                 LeftHanded = Json.Bool(o, "leftHanded", false), ReducedEffects = Json.Bool(o, "reducedEffects", false),
                 Seated = Json.Bool(o, "seated", false), HeightOffset = Clamp(Json.Num(o, "heightOffset", 0), -0.6, 0.6),
-                Venue = StageModel.Venues.Contains(Json.Str(o, "venue", "arena")) ? Json.Str(o, "venue", "arena") : "arena", LowDetail = Json.Bool(o, "lowDetail", false), BestConcert = Json.Int(o, "bestConcert", 0),
+                Venue = StageModel.Venues.Contains(Json.Str(o, "venue", "arena")) ? Json.Str(o, "venue", "arena") : "arena", LowDetail = Json.Bool(o, "lowDetail", false), KeyHints = Json.Bool(o, "keyHints", true), BestConcert = Json.Int(o, "bestConcert", 0),
                 Favorites = Set(o, "favorites"), Lessons = Set(o, "lessons"), Challenges = Set(o, "challenges"), Achievements = Set(o, "achievements")
             };
             ConcertPlan concert = ConcertPlan.Parse(Json.Arr(o, "concert"));
