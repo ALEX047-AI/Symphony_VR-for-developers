@@ -22,6 +22,8 @@ namespace NUnit.Framework
     {
         private static void Check(bool ok, string message) { if (!ok) throw new AssertionException(message); }
         public static void AreEqual(object expected, object actual) => Check(Equals(expected, actual), "ожидалось " + expected + ", получено " + actual);
+        public static void AreEqual(object expected, object actual, string message) => Check(Equals(expected, actual), message + ": ожидалось " + expected + ", получено " + actual);
+        public static void AreEqual(double expected, double actual, double delta) => Check(Math.Abs(expected - actual) <= delta, "ожидалось " + expected + " ± " + delta + ", получено " + actual);
         public static void IsTrue(bool v, string message = "ожидалось true") => Check(v, message);
         public static void IsFalse(bool v, string message = "ожидалось false") => Check(!v, message);
         public static void IsNull(object v) => Check(v == null, "ожидался null");

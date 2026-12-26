@@ -13,7 +13,7 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|look|input. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|look|input. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Часть input шлёт настоящие нажатия Windows: только она замечает, что сборка не слышит клавиатуру и мышь.
@@ -65,6 +65,7 @@ namespace SymphonyVR.Runtime
             part = at >= 0 && at + 1 < args.Length ? args[at + 1] : "song";
             if (part == "modes") { yield return Modes(); Finish(); yield break; }
             if (part == "shop") { yield return Store(); Finish(); yield break; }
+            if (part == "record") { yield return Record(); Finish(); yield break; }
             if (part == "create") { yield return Create(); Finish(); yield break; }
             if (part == "input") { yield return RealInput(); Finish(); yield break; }
             if (part == "look") { yield return Look(); Finish(); yield break; }
@@ -87,7 +88,7 @@ namespace SymphonyVR.Runtime
         /// <summary>Дуэт и подстраивающийся прослушивание, эхо, все экраны меню.</summary>
         private IEnumerator Modes()
         {
-            foreach (string opponent in new[] { "duo", "level.adaptive" })
+            foreach (string opponent in new[] { "duo", "level.virtuoso", "level.adaptive" })
             {
                 app.ShowMain();
                 yield return Choose("menu.rival");
@@ -98,6 +99,7 @@ namespace SymphonyVR.Runtime
                 yield return WaitFor(() => app.IsPlaying, 20);
                 yield return new WaitForSecondsRealtime(6);
                 Check(app.IsPlaying, "Игра с соперником остановилась: " + opponent);
+                Check(app.Stage.RivalVisible == (opponent != "duo"), "Соперник на сцене показан неверно: " + opponent);
                 yield return Shot("17-" + opponent.Replace("level.", ""));
                 yield return Tap(Key.Escape);
                 yield return Choose("pause.exit");
@@ -139,11 +141,12 @@ namespace SymphonyVR.Runtime
 
             app.ShowMain();
             yield return WaitFor(() => app.Audio.MenuMusicPlaying, 20);
+            int struck = app.Audio.DrumEvents;
             yield return Choose("menu.concert");
             yield return Choose("concert.listen");
             yield return WaitFor(() => app.IsPlaying, 30);
             yield return new WaitForSecondsRealtime(12);
-            Check(app.Listening && app.Audio.MusicPlaying && !app.Audio.MenuMusicPlaying && app.Audio.DrumEvents == 0, "Концерт не звучит сам или музыка меню не замолчала.");
+            Check(app.Listening && app.Audio.MusicPlaying && !app.Audio.MenuMusicPlaying && app.Audio.DrumEvents == struck, "Концерт не звучит сам или музыка меню не замолчала.");
             yield return Shot("33-listen");
             app.Audio.StartAt(app.CurrentMap.Duration - 0.5);
             string first = app.CurrentMap.TrackId;
@@ -217,23 +220,68 @@ namespace SymphonyVR.Runtime
             yield return Tap(Key.Enter);
             yield return Choose("yes");
             Check(app.Profile.Wardrobe.Equipped("sticks").Id == "black" && app.Profile.Wardrobe.Coins == before - Shop.Find("sticks", "black").Price, "Покупка палочек не прошла.");
-            foreach (string id in new[] { "electro", "gold" })
+            foreach (string id in new[] { "electro", "gold" }) yield return Wear("drums", id);
+            foreach (string id in StageModel.Bands.Skip(1)) yield return Wear("band", id);
+        }
+
+        /// <summary>Покупает предмет через меню и снимает сцену с ним.</summary>
+        private IEnumerator Wear(string kind, string id)
+        {
+            app.Profile.Wardrobe.Add(700);
+            app.ShowMain();
+            yield return Choose("menu.shop");
+            yield return Choose("shop." + kind);
+            List<Gear> shelf = Shop.Of(kind).ToList();
+            int from = shelf.IndexOf(app.Profile.Wardrobe.Equipped(kind)), to = shelf.FindIndex(g => g.Id == id);
+            for (int i = from; i < to; i++) yield return Tap(Key.DownArrow);
+            yield return Tap(Key.Enter);
+            if (!shelf[to].Premium) yield return Choose("yes");
+            Check(app.Profile.Wardrobe.Equipped(kind).Id == id, "Предмет не поставлен: " + id);
+            app.ShowMain();
+            yield return Choose("menu.free");
+            yield return new WaitForSecondsRealtime(1);
+            yield return Shot("39-stage-" + id);
+        }
+
+        /// <summary>Студия звукозаписи: заготовка, новая дорожка, дубль клавишами, прослушивание, сохранение, WAV и карта.</summary>
+        private IEnumerator Record()
+        {
+            app.ShowMain();
+            yield return Choose("menu.create");
+            yield return Shot("40-create");
+            yield return Choose("menu.recorder");
+            yield return Shot("41-recordings");
+            yield return Choose("rec.new");
+            yield return Choose("rec.template.rock");
+            RecorderView r = app.Recorder;
+            Check(r.Open, "Студия звукозаписи не открылась.");
+            r.AddTrack();
+            r.Song.SetBars(2);
+            yield return Tap(Key.Enter);
+            yield return WaitFor(() => r.IsRecording && r.Position > 0, 15);
+            foreach (Key key in new[] { Key.A, Key.D, Key.G, Key.D, Key.F })
             {
-                app.Profile.Wardrobe.Add(700);
-                app.ShowMain();
-                yield return Choose("menu.shop");
-                yield return Choose("shop.drums");
-                List<Gear> shelf = Shop.Of("drums").ToList();
-                int from = shelf.IndexOf(app.Profile.Wardrobe.Equipped("drums")), to = shelf.FindIndex(g => g.Id == id);
-                for (int i = from; i < to; i++) yield return Tap(Key.DownArrow);
-                yield return Tap(Key.Enter);
-                if (id == "electro") yield return Choose("yes");
-                Check(app.Profile.Wardrobe.Equipped("drums").Id == id, "Комплект не поставлен: " + id);
-                app.ShowMain();
-                yield return Choose("menu.free");
-                yield return new WaitForSecondsRealtime(1);
-                yield return Shot("39-stage-" + id);
+                yield return Tap(key);
+                yield return new WaitForSecondsRealtime(0.35f);
+                if (key == Key.G) yield return Shot("42-recording");
             }
+            yield return WaitFor(() => !r.IsRecording, 10);
+            List<StudioHit> hits = r.Song.Tracks[r.Track].Hits;
+            Check(hits.Count == 5 && hits.All(h => h.Time > 0 && h.Time < r.Song.Length), "Дубль записан неверно, ударов: " + hits.Count);
+            yield return Shot("43-take");
+            yield return Tap(Key.Space);
+            yield return WaitFor(() => r.IsPlaying && r.Position > 1, 15);
+            yield return Shot("44-playback");
+            yield return Tap(Key.Space);
+            r.Save();
+            r.Export();
+            r.Map();
+            string folder = Path.Combine(SymphonyApp.DataFolder, "Recordings");
+            Check(Directory.GetFiles(folder, "*.json").Length == 1 && Directory.GetFiles(folder, "*.wav").Length == 1, "Запись не сохранена.");
+            Check(app.Library.Load().Any(t => t.Map.Title == r.Song.Title && t.Map.Notes.Count > 10), "Запись не стала картой.");
+            yield return Tap(Key.Escape);
+            yield return Shot("45-recordings");
+            Check(!r.Open, "Студия звукозаписи не закрылась.");
         }
 
         /// <summary>Урок, свободная игра с записью, площадки, редактор от файла до сохранённой карты, мастерская ритмов.</summary>

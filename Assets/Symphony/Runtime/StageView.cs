@@ -6,7 +6,7 @@ using UnityEngine;
 namespace SymphonyVR.Runtime
 {
     /// <summary>Строит установку, площадку и дорожки нот из моделей ядра; показывает удары.</summary>
-    public sealed class StageView : MonoBehaviour
+    public sealed partial class StageView : MonoBehaviour
     {
         private const float MetersPerSecond = 3f;
         private const float Approach = (float)StageModel.LaneLength / MetersPerSecond; // с от появления ноты до барабана
@@ -44,7 +44,8 @@ namespace SymphonyVR.Runtime
         private readonly List<NoteView> pool = new List<NoteView>();
         private readonly StickView[] sticks = new StickView[2];
         private readonly List<Transform> crowd = new List<Transform>();
-        private readonly List<(Transform Body, Transform Arm)> musicians = new List<(Transform, Transform)>();
+        private readonly List<(Transform Body, Transform Arm, Vector3 Place, bool Dances)> musicians = new List<(Transform, Transform, Vector3, bool)>();
+        private GameObject conductorRoot;
         private readonly List<(Transform Root, Quaternion Base, Material Light, bool Moving)> beams = new List<(Transform, Quaternion, Material, bool)>();
         private StageLook look;
         private Material noteMaterial, haloMaterial, ribbonMaterial, burstMaterial, mirrorGlow, mirrorScreen;
@@ -52,7 +53,7 @@ namespace SymphonyVR.Runtime
         private MaterialPropertyBlock block;
         private GameObject kitRoot, venueRoot, peopleRoot;
         private Transform leftArm, rightArm, viewer;
-        private string venueId;
+        private string venueId, band = "duo";
         private float energy, bpm = 120;
         private bool lanesVisible, handSticks;
 
@@ -89,6 +90,8 @@ namespace SymphonyVR.Runtime
             fitPicture = !headset;
             StageLook.SetScale(1);
             if (look.Dress(shells, Worn("cymbals"), Worn("light")) && venueId != null) look.Apply(venueId);
+            string worn = Worn("band").Id;
+            if (worn != band) { band = worn; if (venueId != null && peopleRoot != null) BuildPeople(venueId); }
             ShowVenue(profile.Venue, profile.LowDetail);
             foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
                 if (light.type == LightType.Directional) light.shadows = profile.LowQuality ? LightShadows.None : LightShadows.Soft;
@@ -266,6 +269,13 @@ namespace SymphonyVR.Runtime
                 // Тело качается по такту вокруг ступней, рука играет восьмыми.
                 float sway = Mathf.Sin((float)(beat % 4) * Mathf.PI / 2 + m) * energy * amount, stroke = Mathf.Abs(Mathf.Cos((float)(beat % 1) * Mathf.PI * 2)) * energy;
                 musicians[m].Body.localRotation = Quaternion.Euler(0, sway * 2, sway * 1.2f);
+                if (musicians[m].Dances)
+                {
+                    // Танцор подпрыгивает на каждую долю и поворачивается за четыре такта.
+                    float hop = Mathf.Abs(Mathf.Sin((float)(beat % 2) * Mathf.PI)), turn = Mathf.Sin((float)(beat % 16) / 16 * Mathf.PI * 2 + m);
+                    musicians[m].Body.localPosition = musicians[m].Place + new Vector3(sway * 0.12f, hop * 0.07f * energy * amount, 0);
+                    musicians[m].Body.localRotation = Quaternion.Euler(0, turn * 40 * energy * amount, sway * 5);
+                }
                 musicians[m].Arm.localRotation = Quaternion.Euler(-stroke * 7, 0, 0);
             }
             if (rightArm != null)
@@ -301,18 +311,24 @@ namespace SymphonyVR.Runtime
         private void BuildVenue(string id)
         {
             venueId = id;
-            if (venueRoot != null) { Discard(venueRoot); Discard(peopleRoot); }
+            if (venueRoot != null) Discard(venueRoot);
             foreach (var beam in beams) Destroy(beam.Light);
-            crowd.Clear();
-            musicians.Clear();
             beams.Clear();
-            leftArm = rightArm = null;
             look.Apply(id);
             venueRoot = Child("Venue", transform);
             List<ModelPart> parts = StageModel.Venue(id);
             BuildGroup(parts, venueRoot.transform, Vector3.zero);
             BuildMirror(parts);
             BuildLights(id);
+            BuildPeople(id);
+        }
+
+        private void BuildPeople(string id)
+        {
+            if (peopleRoot != null) Discard(peopleRoot);
+            crowd.Clear();
+            musicians.Clear();
+            leftArm = rightArm = null;
             peopleRoot = Child("People", transform);
             foreach (List<ModelPart> group in StageModel.Crowd(id))
             {
@@ -322,16 +338,18 @@ namespace SymphonyVR.Runtime
             }
             if (id == "studio") return; // в студии игрок занимается один
             List<ModelPart> conductor = StageModel.Conductor();
-            BuildGroup(conductor.Where(p => !p.Name.StartsWith("arm")), peopleRoot.transform, Vector3.zero);
-            leftArm = Arm(conductor, "arm-left", peopleRoot);
-            rightArm = Arm(conductor, "arm-right", peopleRoot);
-            foreach (List<ModelPart> musician in StageModel.Musicians())
+            conductorRoot = Child("Conductor", peopleRoot.transform);
+            BuildGroup(conductor.Where(p => !p.Name.StartsWith("arm")), conductorRoot.transform, Vector3.zero);
+            leftArm = Arm(conductor, "arm-left", conductorRoot);
+            rightArm = Arm(conductor, "arm-right", conductorRoot);
+            if (rivalRoot != null) conductorRoot.SetActive(false);
+            foreach (List<ModelPart> musician in StageModel.Ensemble(band))
             {
                 GameObject root = Child("Musician", peopleRoot.transform);
                 Vector3 feet = musician[0].Position.ToUnity();
                 root.transform.position = feet;
                 BuildGroup(musician.Where(p => !p.Name.StartsWith("arm-move")), root.transform, feet);
-                musicians.Add((root.transform, Arm(musician, "arm-move", root)));
+                musicians.Add((root.transform, Arm(musician, "arm-move", root), feet, musician[0].Name == "dancer"));
             }
         }
 
@@ -444,6 +462,7 @@ namespace SymphonyVR.Runtime
                 if (cymbal) pad.Root.localRotation = Quaternion.Euler(Mathf.Exp(-3.2f * pad.Swing) * Mathf.Sin(pad.Swing * 21) * (pad.Pad.Instrument == InstrumentIds.Crash ? 9 : pad.Pad.Instrument == InstrumentIds.Ride ? 5 : 3) * force, 0, 0);
                 pad.Root.localScale = Vector3.one * (1 + pad.Flash * (cymbal ? 0 : 0.022f) * force);
             }
+            FadeRival();
             if (!handSticks) foreach (StickView stick in sticks) if (stick != null) MoveStick(stick);
         }
 

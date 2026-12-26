@@ -180,13 +180,17 @@ namespace SymphonyVR.Core
             : style == BackingStyle.Jazz || style == BackingStyle.Piano ? Timbre.Piano : style == BackingStyle.Lofi ? Timbre.SoftPiano : style == BackingStyle.Funk ? Timbre.Brass : Timbre.Lead;
 
         /// <summary>Аккомпанемент без ударных: их партию исполняет игрок.</summary>
-        public float[] RenderBacking()
+        public float[] RenderBacking() => RenderBacking("");
+
+        /// <param name="ensemble">Состав, чья партия добавляется; пустая строка — обычный аккомпанемент.</param>
+        public float[] RenderBacking(string ensemble)
         {
             var band = new Band((int)Math.Ceiling(Map.Duration * SoundSynth.SampleRate));
             TempoMap tempo = Map.CreateTempoMap();
             foreach (MelodyNote m in melody)
                 band.Play(m.Voice, tempo.BeatToTime(m.Beat), tempo.BeatToTime(m.Beat + m.Length) - tempo.BeatToTime(m.Beat), m.Note, m.Voice == Timbre.Flute || m.Voice == Timbre.Bell ? 0.24 : m.Voice == Timbre.Steel || m.Voice == Timbre.Nylon ? 0.26 : 0.2);
             for (int i = 0; i < chords.Count; i++) RenderChord(band, tempo, chords[i], i);
+            RenderEnsemble(band, tempo, ensemble);
             double room = style == BackingStyle.Orchestra ? 0.6 : style == BackingStyle.Synth || style == BackingStyle.Piano || style == BackingStyle.Lofi ? 0.35 : style == BackingStyle.Funk ? 0.12 : 0.22;
             return SoundSynth.Normalize(band.Mix(room, style == BackingStyle.Rock ? 5 : 0), 0.7f);
         }

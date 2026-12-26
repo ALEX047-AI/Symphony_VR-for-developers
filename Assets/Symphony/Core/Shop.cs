@@ -26,7 +26,7 @@ namespace SymphonyVR.Core
 
     public static class Shop
     {
-        public static readonly string[] Kinds = { "drums", "cymbals", "sticks", "notes", "light" };
+        public static readonly string[] Kinds = { "drums", "cymbals", "sticks", "notes", "light", "band" };
         public const int StartCoins = 120;
 
         public static readonly IReadOnlyList<Gear> Items = new[]
@@ -57,7 +57,13 @@ namespace SymphonyVR.Core
             Colors("light", "sunset", 180, 0xFF6A2B, 0xFF2D78),
             Colors("light", "emerald", 180, 0x19E68C, 0x2BB7FF),
             Colors("light", "ruby", 240, 0xFF2030, 0xFFB060),
-            Premium(Colors("light", "aurora", 0, 0x39FFB0, 0xB44DFF))
+            Premium(Colors("light", "aurora", 0, 0x39FFB0, 0xB44DFF)),
+            Colors("band", "duo", 0),
+            Colors("band", "dancers", 260),
+            Colors("band", "strings", 300),
+            Colors("band", "folk", 340),
+            Colors("band", "brass", 380),
+            Premium(Colors("band", "orchestra", 0))
         };
 
         private static Gear Drums(string id, int price, Vec3 color, double metallic, int pattern, double tune = 1, double length = 1, double noise = 1, double size = 1, double depth = 1, bool electric = false, bool premium = false) =>

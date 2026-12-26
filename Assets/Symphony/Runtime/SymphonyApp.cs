@@ -13,7 +13,7 @@ namespace SymphonyVR.Runtime
     [DefaultExecutionOrder(-100)]
     public sealed partial class SymphonyApp : MonoBehaviour
     {
-        private enum Mode { Menu, Loading, Playing, Paused, FreePlay, Calibration, Diagnostics, Studio, Pattern }
+        private enum Mode { Menu, Loading, Playing, Paused, FreePlay, Calibration, Diagnostics, Studio, Pattern, Recorder }
 
         private const double LeadIn = 2.5;
         private const double CalibrationBeat = 0.5;
@@ -26,6 +26,7 @@ namespace SymphonyVR.Runtime
         private TempoMap tempo;
         private GameSession session, rival;
         private RecordedInputProvider rivalInput;
+        private DrummerMotion rivalMotion;
         private readonly List<GameAction> rivalActions = new List<GameAction>();
         private LatencyCalibrator calibrator;
         private ProfileStore store;
@@ -50,6 +51,7 @@ namespace SymphonyVR.Runtime
         public Camera View { get; private set; }
         public StudioView Studio { get; private set; }
         public PatternView Pattern { get; private set; }
+        public RecorderView Recorder { get; private set; }
         public UserLibrary Library { get; private set; }
 
         /// <summary>Удар после выбора источника: инструмент, системное время, сила, источник.</summary>
@@ -101,6 +103,9 @@ namespace SymphonyVR.Runtime
             Pattern = Child<PatternView>("Pattern");
             Pattern.Build(this, SavePattern, ExportPattern);
             Pattern.Closed += ShowPatterns;
+            Recorder = Child<RecorderView>("Recorder");
+            Recorder.Build(this, SaveRecording, ExportRecording, RecordingToMap);
+            Recorder.Closed += ShowRecordings;
             Desktop.Struck += (id, time, source) => OnStruck(id, time, 0.8, source);
             Hands.Struck += OnStruck;
             ShowMain();
@@ -168,7 +173,7 @@ namespace SymphonyVR.Runtime
             TurnView();
             bool striking = (mode == Mode.Playing && !Listening) || mode == Mode.Calibration || (mode == Mode.FreePlay && !Screen.MenuVisible);
             Screen.ShowKeys(striking && Profile.KeyHints && !Hands.HeadsetActive && !Application.isMobilePlatform, View, Stage.Pads, Desktop.KeyName);
-            if (Desktop.Rebinding || Desktop.Typing || mode == Mode.Diagnostics || mode == Mode.Pattern || (mode == Mode.Studio && !Screen.MenuVisible)) return;
+            if (Desktop.Rebinding || Desktop.Typing || mode == Mode.Diagnostics || mode == Mode.Pattern || mode == Mode.Recorder || (mode == Mode.Studio && !Screen.MenuVisible)) return;
 
             bool overMenu = Screen.PointerTick(Desktop.Pointer, Desktop.Clicked && mode != Mode.Loading, Desktop.Wheel);
             string clicked = overMenu ? null : Desktop.PadUnderPointer(View, Stage.Pads);
@@ -230,8 +235,14 @@ namespace SymphonyVR.Runtime
             {
                 rivalActions.Clear();
                 rivalInput.Collect(time, rivalActions);
-                foreach (GameAction a in rivalActions) rival.Submit(a);
+                foreach (GameAction a in rivalActions)
+                {
+                    rival.Submit(a);
+                    Vector3 place = Stage.FlashRival(a.Instrument);
+                    if (Profile.RivalVolume > 0) Audio.PlayDrum(a.Instrument, place, a.Velocity, (float)Profile.RivalVolume);
+                }
                 rival.Update(time);
+                Stage.MoveRival(rivalMotion, time);
             }
             duo?.Update(time);
             RhythmEngine e = session.Engine;
@@ -243,6 +254,7 @@ namespace SymphonyVR.Runtime
         private void OnStruck(string instrument, double realTime, double velocity, string source)
         {
             if (mode == Mode.Paused || mode == Mode.Loading || Desktop.Typing || (mode == Mode.Playing && Listening) || (mode == Mode.Studio && Screen.MenuVisible)) return;
+            if (mode == Mode.Recorder) { Recorder.Strike(instrument, Audio.SongTimeAt(realTime), velocity); return; }
             StrikePad pad = Stage.Pads.First(p => p.Instrument == instrument);
             Audio.PlayDrum(instrument, pad.Center.ToUnity(), velocity);
             Stage.Flash(instrument, velocity);
@@ -297,7 +309,8 @@ namespace SymphonyVR.Runtime
 
         private IEnumerator LoadAndPlay()
         {
-            Track track = current.Listen ? current.Track.WithDrums() : current.Track;
+            Track track = current.Track.WithEnsemble(Profile.Wardrobe.Equipped("band").Id);
+            if (current.Listen) track = track.WithDrums();
             Listening = current.Listen;
             mode = Mode.Loading;
             goBack = null;
@@ -333,7 +346,11 @@ namespace SymphonyVR.Runtime
                     level = search.Result;
                 }
                 rival = new GameSession(track.Map);
-                rivalInput = new RecordedInputProvider(VirtualPlayer.Perform(track.Map, level, seed));
+                List<GameAction> played = VirtualPlayer.Perform(track.Map, level, seed);
+                rivalInput = new RecordedInputProvider(played);
+                int outfit = Array.IndexOf(Rivals, current.Rival);
+                Stage.ShowRival(outfit, Shop.Find("drums", RivalKits[Math.Max(0, outfit) % RivalKits.Length]));
+                rivalMotion = new DrummerMotion(Stage.RivalPads, played);
             }
             Screen.HideMenu();
             headLostFor = 0;
@@ -380,6 +397,7 @@ namespace SymphonyVR.Runtime
         {
             Audio.StopSong();
             Stage.ShowNotes(null, 0);
+            Stage.HideRival();
             Screen.ShowScore("");
             Screen.ShowCount("");
             Screen.ShowProgress(-1);

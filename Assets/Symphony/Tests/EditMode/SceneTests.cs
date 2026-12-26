@@ -57,22 +57,38 @@ namespace SymphonyVR.Tests
             foreach (string venue in StageModel.Venues)
             {
                 IEnumerable<ModelPart> parts = StageModel.Kit(StageModel.Pads()).Concat(StageModel.Venue(venue)).Concat(StageModel.Conductor()).Concat(StageModel.Pads().SelectMany(StageModel.Lane))
-                    .Concat(StageModel.Crowd(venue).SelectMany(g => g)).Concat(StageModel.Musicians().SelectMany(g => g)).Append(new ModelPart { Name = "stick", Mesh = StageModel.Stick() });
-                int triangles = 0;
-                var turned = new HashSet<string>();
-                foreach (ModelPart part in parts)
-                    for (int i = 0; i < part.Mesh.Triangles.Count; i += 3)
-                    {
-                        MeshData m = part.Mesh;
-                        Vec3 a = m.Vertices[m.Triangles[i]], b = m.Vertices[m.Triangles[i + 1]], c = m.Vertices[m.Triangles[i + 2]];
-                        Vec3 n = ModelPart.Cross(b - a, c - a);
-                        // Нормали сглажены, поэтому с гранью они совпадают не точно, но смотрят в ту же сторону.
-                        if (!(n.Length > 1e-11) || !(n.Normalized().Dot(m.Normals[m.Triangles[i]]) > 0.05)) turned.Add(part.Name);
-                        triangles++;
-                    }
+                    .Concat(StageModel.Crowd(venue).SelectMany(g => g)).Concat(StageModel.Ensemble("orchestra").SelectMany(g => g)).Concat(StageModel.Drummer(2)).Concat(StageModel.Kit(StageModel.Pads())).Append(new ModelPart { Name = "stick", Mesh = StageModel.Stick() });
+                List<string> turned = Turned(parts, out int triangles);
                 Assert.AreEqual(venue + ":", venue + ":" + string.Join(",", turned)); // имена вывернутых или вырожденных деталей
                 Assert.IsTrue(triangles < 250000, "слишком много треугольников для одной сцены: " + triangles);
             }
+        }
+
+        // Вывернутые или вырожденные детали; по пути считаются треугольники.
+        private static List<string> Turned(IEnumerable<ModelPart> parts, out int triangles)
+        {
+            triangles = 0;
+            var turned = new HashSet<string>();
+            foreach (ModelPart part in parts)
+                for (int i = 0; i < part.Mesh.Triangles.Count; i += 3)
+                {
+                    MeshData m = part.Mesh;
+                    Vec3 a = m.Vertices[m.Triangles[i]], b = m.Vertices[m.Triangles[i + 1]], c = m.Vertices[m.Triangles[i + 2]];
+                    Vec3 n = ModelPart.Cross(b - a, c - a);
+                    // Нормали сглажены, поэтому с гранью они совпадают не точно, но смотрят в ту же сторону.
+                    if (!(n.Length > 1e-11) || !(n.Normalized().Dot(m.Normals[m.Triangles[i]]) > 0.05)) turned.Add(part.Name);
+                    triangles++;
+                }
+            return turned.ToList();
+        }
+
+        [Test]
+        public void EveryBand_IsBuiltCorrectly()
+        {
+            foreach (string id in StageModel.Bands)
+                Assert.AreEqual(id + ":", id + ":" + string.Join(",", Turned(StageModel.Ensemble(id).SelectMany(g => g), out _)));
+            (List<ModelPart> upper, List<ModelPart> fore) = StageModel.DrummerArm(1);
+            Assert.AreEqual(0, Turned(upper.Concat(fore), out _).Count);
         }
 
         [Test]

@@ -44,7 +44,7 @@ namespace SymphonyVR.Runtime
         }
 
         private double Bar => 4 * 60 / freeBpm;
-        private bool Recording => !double.IsNaN(recordFrom);
+        private bool TakeRunning => !double.IsNaN(recordFrom);
 
         private void ShowFreeMenu()
         {
@@ -97,7 +97,7 @@ namespace SymphonyVR.Runtime
 
         private void RecordFree(string instrument, double realTime, double velocity)
         {
-            if (!Recording || take == null) return;
+            if (!TakeRunning || take == null) return;
             double time = Audio.SongTimeAt(realTime) - recordFrom - Profile.LatencyMs / 1000;
             if (time >= -0.1 && time < MaxTake) take.Add(time, instrument, velocity);
         }
@@ -106,9 +106,9 @@ namespace SymphonyVR.Runtime
         {
             double time = Audio.Clock.Position;
             if (!double.IsNaN(playTakeUntil) && time > playTakeUntil) RestartMetronome();
-            if (Recording && time - recordFrom > MaxTake) { ShowFreeMenu(); return; }
+            if (TakeRunning && time - recordFrom > MaxTake) { ShowFreeMenu(); return; }
             Stage.ShowBeat(Math.Max(0, time) * freeBpm / 60, 4, true);
-            string state = !Recording ? Text.Format("free.state", freeBpm) : time < recordFrom ? Text.Format("free.wait", Math.Ceiling((recordFrom - time) * freeBpm / 60)) : Text.Format("free.recording", time - recordFrom, take.Actions.Count);
+            string state = !TakeRunning ? Text.Format("free.state", freeBpm) : time < recordFrom ? Text.Format("free.wait", Math.Ceiling((recordFrom - time) * freeBpm / 60)) : Text.Format("free.recording", time - recordFrom, take.Actions.Count);
             Screen.ShowScore(Screen.MenuVisible ? "" : state + "\n" + string.Join("\n", InstrumentIds.All.Select((id, i) => Desktop.KeyName(i) + " — " + Text["instrument." + id])));
         }
 

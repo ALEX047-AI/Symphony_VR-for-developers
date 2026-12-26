@@ -41,6 +41,10 @@ namespace SymphonyVR.Core
             return new Track(map, id, demo.RenderBacking, demo);
         }
 
+        /// <summary>С партией выбранного состава. Записи игрока и фрагменты для тренировки остаются прежними.</summary>
+        public Track WithEnsemble(string id) =>
+            Demo == null || id == "duo" || id == "dancers" ? this : new Track(Map, AudioId + "+" + id, () => Demo.RenderBacking(id), Demo);
+
         /// <summary>Та же музыка с партией ударных: для прослушивания, показа урока и концерта без игры.</summary>
         public Track WithDrums() => new Track(Map, AudioId + "+drums/" + Map.Notes.Count, () =>
         {

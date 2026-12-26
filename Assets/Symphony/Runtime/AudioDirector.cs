@@ -235,16 +235,36 @@ namespace SymphonyVR.Runtime
             music.Stop();
         }
 
-        public void PlayDrum(string instrument, Vector3 position, double velocity)
+        public void PlayDrum(string instrument, Vector3 position, double velocity, float gain = 1)
         {
             if (!drums.TryGetValue(instrument, out AudioClip clip)) return;
+            Play(clip, position, DrumVolume * gain * Mathf.Lerp(0.35f, 1f, (float)velocity));
+        }
+
+        private void Play(AudioClip clip, Vector3 position, float volume)
+        {
             AudioSource voice = voices[nextVoice];
             nextVoice = (nextVoice + 1) % Voices; // при перегрузке вытесняется самый старый звук
             voice.transform.position = position;
             voice.clip = clip;
-            voice.volume = DrumVolume * Mathf.Lerp(0.35f, 1f, (float)velocity);
+            voice.volume = volume;
             voice.Play();
             DrumEvents++;
+        }
+
+        private readonly Dictionary<string, AudioClip> tones = new Dictionary<string, AudioClip>();
+
+        /// <summary>Короткая нота выбранного голоса: слышна сразу, пока записывается мелодическая дорожка.</summary>
+        public void PlayTone(string timbre, int midi, Vector3 position, double velocity)
+        {
+            string key = timbre + midi;
+            if (!tones.TryGetValue(key, out AudioClip clip))
+            {
+                var band = new Band((int)(1.1 * SoundSynth.SampleRate));
+                band.Play((Timbre)System.Enum.Parse(typeof(Timbre), timbre), 0, 0.6, midi, 0.45);
+                tones[key] = clip = CreateClip(key, band.Mix(0.15));
+            }
+            Play(clip, position, MusicVolume * Mathf.Lerp(0.35f, 1f, (float)velocity));
         }
 
         private AudioSource CreateSource(string label, float spatial)

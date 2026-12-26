@@ -12,6 +12,7 @@ namespace SymphonyVR.Runtime
     {
         // Навык подстраивающегося соперника вычисляется перед игрой, здесь только его место в списке.
         private static readonly RivalLevel[] Rivals = RivalLevel.All.Concat(new[] { AdaptiveRival.WithSkill(0.5) }).ToArray();
+        private static readonly string[] RivalKits = { "maple", "cherry", "steel", "ivory" };
         private bool duoChosen;
         private DuoSession duo;
         private int planItem;
@@ -226,7 +227,7 @@ namespace SymphonyVR.Runtime
         {
             ClearStage();
             goBack = ShowMain;
-            var items = new List<MenuItem> { Item("menu.studio", ShowStudio), Item("menu.pattern", ShowPatterns), Item("concert.edit", ShowConcertPlan), Item("menu.back", ShowMain) };
+            var items = new List<MenuItem> { Item("menu.recorder", ShowRecordings), Item("menu.pattern", ShowPatterns), Item("menu.studio", ShowStudio), Item("concert.edit", ShowConcertPlan), Item("menu.back", ShowMain) };
             Screen.ShowMenu(Text["menu.create"], Text["create.hint"], items);
         }
 

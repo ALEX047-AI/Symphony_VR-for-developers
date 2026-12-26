@@ -69,6 +69,7 @@ namespace SymphonyVR.Runtime
                 Range("settings.click", 100, () => Profile.ClickVolume, v => Profile.ClickVolume = v, 0, 1, 0.1, p),
                 Range("settings.menumusic", 100, () => Profile.MenuVolume, v => Profile.MenuVolume = v, 0, 1, 0.05, p),
                 Range("settings.crowd", 100, () => Profile.CrowdVolume, v => Profile.CrowdVolume = v, 0, 1, 0.1, p),
+                Range("settings.rival", 100, () => Profile.RivalVolume, v => Profile.RivalVolume = v, 0, 1, 0.05, p),
                 Item("settings.calibrate", StartCalibration),
                 Range("settings.latency", 1, () => Profile.LatencyMs, v => Profile.LatencyMs = v, -300, 300, 5, p),
                 Range("settings.visual", 1, () => Profile.VisualOffsetMs, v => Profile.VisualOffsetMs = v, -200, 200, 5, p)
