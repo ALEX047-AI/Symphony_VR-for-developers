@@ -13,7 +13,7 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|cohost|cojoin|melody|bars|players|craft|look|input. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|cohost|cojoin|melody|bars|players|craft|meet|look|input. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Часть input шлёт настоящие нажатия Windows: только она замечает, что сборка не слышит клавиатуру и мышь.
@@ -73,6 +73,7 @@ namespace SymphonyVR.Runtime
             if (part == "headset") { yield return InHeadset(); Finish(); yield break; }
             if (part == "melody") { yield return Melody(); Finish(); yield break; }
             if (part == "bars") { yield return Bars(); Finish(); yield break; }
+            if (part == "meet") { yield return Meet(); Finish(); yield break; }
             if (part == "craft") { yield return Craft(); Finish(); yield break; }
             if (part == "players") { yield return Players(); Finish(); yield break; }
             if (part == "look") { yield return Look(); Finish(); yield break; }
@@ -272,6 +273,44 @@ namespace SymphonyVR.Runtime
             yield return new WaitForSecondsRealtime(0.5f);
             yield return Shot("54-net-result");
             yield return new WaitForSecondsRealtime(host ? 3 : 1);
+        }
+
+        /// <summary>Новичок: приветствие, все барабаны, первый урок, плитка следующего шага и движение по плиткам.</summary>
+        private IEnumerator Meet()
+        {
+            app.ShowMain();
+            yield return new WaitForSecondsRealtime(0.6f);
+            yield return Shot("95-main");
+            Check(app.Screen.Selected == 0 && app.Screen.Items[0].Label().Contains(app.Text["next.Meet"]), "Новичку не предложено знакомство.");
+            yield return Tap(Key.DownArrow);
+            yield return Tap(Key.DownArrow);
+            Check(app.Screen.Selected == 4, "Стрелка вниз не переходит на ряд: " + app.Screen.Selected);
+            yield return Tap(Key.RightArrow);
+            yield return Shot("96-main-tile");
+            yield return Tap(Key.UpArrow);
+            yield return Tap(Key.UpArrow);
+            Check(app.Screen.Selected == 0, "Стрелка вверх не вернула к первой плитке.");
+            yield return Tap(Key.Enter);
+            yield return Shot("97-welcome");
+            yield return Choose("meet.start");
+            yield return new WaitForSecondsRealtime(1.5f);
+            foreach (Key key in DrumKeys.Take(3)) yield return Tap(key, 0.05f);
+            yield return Shot("98-meeting");
+            foreach (Key key in DrumKeys.Skip(3).Take(4)) yield return Tap(key, 0.05f);
+            yield return new WaitForSecondsRealtime(0.9f);
+            yield return Shot("99-celebrate");
+            yield return WaitFor(() => app.Screen.Title == app.Text["meet.done"], 5);
+            yield return Shot("99-met");
+            Check(app.Profile.Met, "Знакомство не отмечено в профиле.");
+            app.ShowMain();
+            Check(app.Screen.Items[0].Label().Contains(app.Text["lesson." + Lesson.All()[0].Id]), "После знакомства не предложен первый урок.");
+            foreach (Lesson lesson in Lesson.All().Take(NextStep.FirstLessons)) app.Profile.Lessons.Add(lesson.Id);
+            app.ShowMain();
+            Check(app.Screen.Items[0].Label().Contains(app.Text["tour." + Tour.Stops[0].Id]), "После первых уроков не предложено турне.");
+            yield return Choose("menu.free");
+            yield return new WaitForSecondsRealtime(0.5f);
+            Check(!app.Screen.MenuVisible, "Свободная игра не открылась с плитки.");
+            app.ShowMain();
         }
 
         /// <summary>Своя площадка, концерт на ней, обмен файлом, смена темпа в редакторе и свет во время игры.</summary>
@@ -798,7 +837,7 @@ namespace SymphonyVR.Runtime
             int target = app.Screen.Items.ToList().FindIndex(i => i.Label().StartsWith(label));
             if (target < 0) target = app.Screen.Items.ToList().FindIndex(i => i.Label().EndsWith(". " + label));
             if (target < 0) { errors.Add("Нет строки меню " + key + " на экране " + app.Screen.Title); yield break; }
-            for (int guard = 0; app.Screen.Selected != target && guard < 60; guard++) yield return Tap(app.Screen.Selected < target ? Key.DownArrow : Key.UpArrow, 0.02f);
+            for (int guard = 0; app.Screen.Selected != target && guard < 60; guard++) yield return Tap(app.Screen.Tiles ? (app.Screen.Selected < target ? Key.RightArrow : Key.LeftArrow) : app.Screen.Selected < target ? Key.DownArrow : Key.UpArrow, 0.02f);
             yield return Tap(Key.Enter);
         }
 
@@ -976,11 +1015,11 @@ namespace SymphonyVR.Runtime
             InputSystem.onEvent += count;
             StartCoroutine(Watch(2, t => slowest = Mathf.Max(slowest, t)));
             int before = app.Screen.Selected;
-            yield return Tap(Key.DownArrow);
+            yield return Tap(Key.RightArrow);
             InputSystem.onEvent -= count;
-            Check(app.Screen.Selected == before + 1, "Стрелка вниз не сдвинула выбор: строка " + before + " -> " + app.Screen.Selected + ", событий клавиатуры " + events + ", самый долгий кадр " + (slowest * 1000).ToString("F0") + " мс, после запуска " + Time.realtimeSinceStartup.ToString("F1") + " с.");
+            Check(app.Screen.Selected == before + 1, "Стрелка вправо не сдвинула выбор: строка " + before + " -> " + app.Screen.Selected + ", событий клавиатуры " + events + ", самый долгий кадр " + (slowest * 1000).ToString("F0") + " мс, после запуска " + Time.realtimeSinceStartup.ToString("F1") + " с.");
             if (errors.Count > 0) yield break; // дальше проверять нечего: ввод не доходит
-            yield return Tap(Key.DownArrow, 0.8f);
+            yield return Tap(Key.RightArrow, 0.8f);
             Check(app.Screen.Selected >= 4, "Удержанная стрелка не листает меню.");
 
             int free = RowOf("menu.free");
@@ -1059,6 +1098,7 @@ namespace SymphonyVR.Runtime
                 r == null ? "result: none" : string.Format(CultureInfo.InvariantCulture, "result: perfect {0}, good {1}, miss {2}, extra {3}, score {4}, mean error {5:F1} ms", r.Perfect, r.Good, r.Miss, r.ExtraHits, r.Score, r.MeanErrorMs),
                 string.Format(CultureInfo.InvariantCulture, "sync: worst {0:F1} ms, resyncs {1}", sync * 1000, app.Audio.Resyncs),
                 string.Format(CultureInfo.InvariantCulture, "frames: {0}, median {1:F2} ms, p95 {2:F2} ms, p99 {3:F2} ms, max {4:F2} ms", frames.Count, At(0.5), At(0.95), At(0.99), At(1)),
+                string.Format(CultureInfo.InvariantCulture, "picture: scale {0:F2}", app.Stage.PictureScale),
                 "venues: " + venueFrames,
                 "errors: " + errors.Count
             };

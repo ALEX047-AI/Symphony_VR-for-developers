@@ -24,7 +24,7 @@ namespace SymphonyVR.Runtime
     {
         public static readonly Color Accent = new Color(0.2f, 0.74f, 1f), Accent2 = new Color(0.6f, 0.36f, 1f), Ink = new Color(0.95f, 0.96f, 1f), Muted = new Color(0.64f, 0.69f, 0.82f), Back = new Color(0.016f, 0.02f, 0.046f);
         // Строки почти непрозрачные: сцена за ними не должна мешать читать.
-        private static readonly Color RowBack = new Color(0.075f, 0.085f, 0.13f, 0.88f), RowCurrent = new Color(0.03f, 0.2f, 0.32f, 0.94f);
+        private static readonly Color RowBack = new Color(0.075f, 0.085f, 0.13f, 0.88f), RowCurrent = new Color(0.03f, 0.2f, 0.32f, 0.94f), HeroBack = new Color(0.1f, 0.075f, 0.24f, 0.92f);
         private const float Width = 640, Height = 660, Bottom = -290;
         private const int Bars = 12;
 
@@ -40,7 +40,7 @@ namespace SymphonyVR.Runtime
         private sealed class Tile { public Image Back; public Text Value, Name; }
 
         private Text heading, body, notice, score, combo, accuracy, judgement, more, count, stats, cardText, footer, brand;
-        private Image panel, progressBack, progress, card, marker, scrollTrack, scrollThumb, multiplierBack, curtain;
+        private Image panel, progressBack, progress, card, marker, scrollTrack, scrollThumb, multiplierBack, curtain, noticeBack;
         private Text multiplier;
         private RawImage picture, shade, mark;
         private readonly List<Image> bars = new List<Image>();
@@ -60,6 +60,8 @@ namespace SymphonyVR.Runtime
         public bool MenuVisible => panel.gameObject.activeSelf;
         public IReadOnlyList<MenuItem> Items => items;
         public int Selected => selected;
+        /// <summary>Главный экран с плитками, а не список.</summary>
+        public bool Tiles => hero;
         public string Title => heading.text;
         public string Body => body.text;
         /// <summary>Выбор сменился или строка нажата: по этим событиям звучат щелчки интерфейса.</summary>
@@ -172,6 +174,8 @@ namespace SymphonyVR.Runtime
             Place(multiplierBack.rectTransform, new Vector2(1, 1), new Vector2(0, -96), new Vector2(58, 32));
             multiplier = Label(multiplierBack.transform, 21, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(58, 32), Color.white);
             multiplier.fontStyle = FontStyle.Bold;
+            noticeBack = Panel(transform, new Color(Back.r, Back.g, Back.b, 0.72f));
+            noticeBack.gameObject.SetActive(false);
             notice = Label(transform, 20, TextAnchor.UpperRight, new Vector2(-40, -36), new Vector2(520, 200), Ink, new Vector2(1, 1));
             notice.lineSpacing = 1.2f;
             judgement = Label(transform, 34, TextAnchor.MiddleCenter, new Vector2(0, 182), new Vector2(700, 60), Accent);
@@ -313,6 +317,14 @@ namespace SymphonyVR.Runtime
             hud.gameObject.SetActive(false);
             combo.text = "";
             bool same = heading.text == title && items.Count == menu.Count;
+            if (!same && select < 0 && heading.text == title && selected < items.Count)
+            {
+                // Тот же экран, но строк стало больше или меньше: выбор остаётся на своей строке.
+                string Name(MenuItem item) => item.Label().Split(':')[0];
+                string current = Name(items[selected]);
+                int found = menu.FindIndex(i => Name(i) == current);
+                if (found >= 0) { same = true; selected = found; }
+            }
             hero = main;
             heading.text = title;
             heading.fontSize = main ? 66 : 42;
@@ -327,7 +339,7 @@ namespace SymphonyVR.Runtime
             selected = Mathf.Clamp(selected, 0, Mathf.Max(0, items.Count - 1));
             if (!same) { first = 0; openedAt = Time.unscaledTime; }
 
-            float y = main ? 200 : 232;
+            float y = main ? 212 : 232;
             y = ShowTiles(figures, y);
             body.fontSize = world && items.Count == 0 ? 32 : 19; // подсказки проверки читают на ходу
             body.text = main ? (items.Count > 0 ? items[selected].Hint : "") : text;
@@ -335,9 +347,9 @@ namespace SymphonyVR.Runtime
             if (main) y -= 40; else if (text.Length > 0) y -= body.preferredHeight + 18;
             rowsTop = y;
             rowHeight = items.Exists(i => i.Image != null) ? 58 : 46;
-            // На главном экране все разделы видны сразу.
-            if (main) rowHeight = Mathf.Min(46, (rowsTop - Bottom) / items.Count);
-            visible = Mathf.Max(1, Mathf.FloorToInt((rowsTop - Bottom + 1) / rowHeight));
+            // На главном экране все разделы видны сразу: широкая плитка со следующим шагом и ряды по три.
+            if (main) rowHeight = Mathf.Min(72, (rowsTop - HeroHeight - Bottom) / Mathf.Max(1, TileGrid.RowsFor(items.Count)));
+            visible = main ? items.Count : Mathf.Max(1, Mathf.FloorToInt((rowsTop - Bottom + 1) / rowHeight));
             while (rows.Count < Mathf.Min(items.Count, visible)) rows.Add(CreateRow());
             Redraw();
             if (!same) PlaceMarker(1);
@@ -393,9 +405,10 @@ namespace SymphonyVR.Runtime
         public void Navigate(int step, int side, bool confirm)
         {
             if (items.Count == 0) return;
-            if (step != 0)
+            if (hero ? step != 0 || side != 0 : step != 0)
             {
-                selected = (selected + step + items.Count) % items.Count;
+                selected = hero ? TileGrid.Move(items.Count, selected, step, side) : (selected + step + items.Count) % items.Count;
+                side = 0;
                 Moved?.Invoke();
                 Redraw();
             }
@@ -446,8 +459,11 @@ namespace SymphonyVR.Runtime
                 if (!shown) continue;
                 MenuItem item = items[index];
                 bool current = index == selected;
-                Place(row.Root, new Vector2(0, 0.5f), new Vector2(0, rowsTop - rowHeight * (i + 0.5f)), new Vector2(Width - (items.Count > visible ? 18 : 0), rowHeight - 6));
                 row.Back.color = current ? RowCurrent : RowBack;
+                row.Label.fontSize = hero && index > 0 ? 18 : 21;
+                row.Label.horizontalOverflow = hero ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
+                if (hero) { DrawTile(row, item, index, current); continue; }
+                Place(row.Root, new Vector2(0, 0.5f), new Vector2(0, rowsTop - rowHeight * (i + 0.5f)), new Vector2(Width - (items.Count > visible ? 18 : 0), rowHeight - 6));
 
                 bool image = item.Image != null, icon = !image && Icons.Has(item.Icon);
                 row.Picture.gameObject.SetActive(image || icon);
@@ -491,14 +507,41 @@ namespace SymphonyVR.Runtime
             more.text = scroll ? (selected + 1) + " / " + items.Count : "";
         }
 
+        private const float HeroHeight = 88, TileGap = 8, TileWidth = (Width - TileGap * (TileGrid.Columns - 1)) / TileGrid.Columns;
+
+        /// <summary>Середина левого края плитки главного экрана.</summary>
+        private Vector2 TilePlace(int index) => index == 0 ? new Vector2(0, rowsTop - (HeroHeight - TileGap) / 2)
+            : new Vector2((index - 1) % TileGrid.Columns * (TileWidth + TileGap), rowsTop - HeroHeight - rowHeight * ((index - 1) / TileGrid.Columns + 0.5f));
+
+        private void DrawTile(Row row, MenuItem item, int index, bool current)
+        {
+            bool wide = index == 0;
+            float width = wide ? Width : TileWidth, size = wide ? 40 : 26, left = wide ? 78 : 52;
+            Place(row.Root, new Vector2(0, 0.5f), TilePlace(index), new Vector2(width, wide ? HeroHeight - TileGap : rowHeight - TileGap));
+            if (wide && !current) row.Back.color = HeroBack;
+            row.Picture.gameObject.SetActive(Icons.Has(item.Icon));
+            if (Icons.Has(item.Icon))
+            {
+                row.Picture.texture = Icon(item.Icon);
+                row.Picture.color = current ? Color.white : Accent;
+                Place(row.Picture.rectTransform, new Vector2(0, 0.5f), new Vector2(wide ? 22 : 15, 0), Vector2.one * size);
+            }
+            row.Label.text = item.Label();
+            row.Label.color = current ? Color.white : Ink;
+            Place(row.Label.rectTransform, new Vector2(0, 0.5f), new Vector2(left, 0), new Vector2(width - left - (wide ? 20 : 6), rowHeight));
+            row.Value.text = "";
+            row.Track.gameObject.SetActive(false);
+        }
+
         private void PlaceMarker(float speed)
         {
             marker.gameObject.SetActive(items.Count > 0);
             if (items.Count == 0) return;
-            var goal = new Vector2(-14, rowsTop - rowHeight * (selected - first + 0.5f));
+            Vector2 goal = hero ? TilePlace(selected) + new Vector2(4, 0) : new Vector2(-14, rowsTop - rowHeight * (selected - first + 0.5f));
+            if (hero) marker.transform.SetAsLastSibling();
             RectTransform r = marker.rectTransform;
             r.anchorMin = r.anchorMax = r.pivot = new Vector2(0, 0.5f);
-            r.sizeDelta = new Vector2(5, rowHeight - 18);
+            r.sizeDelta = new Vector2(5, (hero && selected == 0 ? HeroHeight : rowHeight) - (hero ? 30 : 18));
             r.anchoredPosition = Vector2.Lerp(r.anchoredPosition, goal, speed);
         }
 
@@ -507,13 +550,19 @@ namespace SymphonyVR.Runtime
         /// <summary>Подсказка справа вверху: клавиши свободной игры и состояние режимов.</summary>
         public void ShowScore(string text)
         {
-            if (notice.text != text) notice.text = text;
+            if (notice.text != text)
+            {
+                notice.text = text;
+                // Подложка: белые буквы поверх музыкантов и софитов плохо читаются.
+                noticeBack.gameObject.SetActive(text.Length > 0);
+                if (text.Length > 0) Place(noticeBack.rectTransform, new Vector2(1, 1), new Vector2(-24, -24), new Vector2(Mathf.Min(520, notice.preferredWidth) + 32, notice.preferredHeight + 24));
+            }
             if (text.Length == 0) { hud.gameObject.SetActive(false); combo.text = ""; }
         }
 
         public void ShowHud(int points, int streak, int times, string accuracyText, string extra)
         {
-            if (!hud.gameObject.activeSelf) { hud.gameObject.SetActive(true); shownScore = points; notice.text = ""; }
+            if (!hud.gameObject.activeSelf) { hud.gameObject.SetActive(true); shownScore = points; notice.text = ""; noticeBack.gameObject.SetActive(false); }
             targetScore = points;
             string line = extra.Length > 0 ? accuracyText + "\n" + extra : accuracyText;
             if (accuracy.text != line) accuracy.text = line;

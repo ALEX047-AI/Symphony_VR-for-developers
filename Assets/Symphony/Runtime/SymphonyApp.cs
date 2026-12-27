@@ -111,6 +111,7 @@ namespace SymphonyVR.Runtime
             Desktop.Struck += (id, time, source) => OnStruck(id, time, 0.8, source);
             Hands.Struck += OnStruck;
             ShowMain();
+            if (!Profile.Met && SmokeFolder == null) ShowWelcome();
         }
 
         private static string SmokeArgument()
@@ -193,6 +194,7 @@ namespace SymphonyVR.Runtime
             if (mode == Mode.Playing && current.Watch != null) UpdateWatching();
             else if (mode == Mode.Playing && Listening) UpdateListening();
             else if (mode == Mode.Playing) UpdatePlaying();
+            else if (mode == Mode.FreePlay && meeting != null) UpdateMeeting();
             else if (mode == Mode.FreePlay) UpdateFreePlay();
             else if (mode == Mode.Calibration && Audio.Clock.Position > CalibrationBeat * CalibrationBeats) FinishCalibration();
             if (mode != Mode.Playing && mode != Mode.Paused) Stage.ShowBeat(Time.timeAsDouble * 1.2, 4, false);
@@ -298,6 +300,7 @@ namespace SymphonyVR.Runtime
                 duo?.Submit(action);
                 if (current.Net) net.AddHit(new GameAction(action.Time - Profile.LatencyMs / 1000, instrument, source, velocity));
             }
+            else if (mode == Mode.FreePlay && meeting != null) meeting.Add(instrument);
             else if (mode == Mode.FreePlay) RecordFree(instrument, realTime, velocity);
             else if (mode == Mode.Pattern) Pattern.Strike(instrument, Audio.SongTimeAt(realTime));
             else if (mode == Mode.Studio) Studio.Strike(instrument, Audio.SongTimeAt(realTime));
@@ -487,6 +490,7 @@ namespace SymphonyVR.Runtime
                 (r.Perfect.ToString(), Text["grade.Perfect"]), (r.Good.ToString(), Text["grade.Good"]), (r.Miss.ToString(), Text["tile.miss"]), (r.ExtraHits.ToString(), Text["tile.extra"])
             };
             if (Stage.BaseVenue != "studio" && r.Accuracy >= 0.5) Audio.PlayApplause((float)r.Accuracy);
+            if (r.Accuracy >= Confetti.MinAccuracy && r.Perfect + r.Good > 0) Stage.Celebrate();
             string text = Text.Format("results.timing", r.MeanErrorMs, r.StdDevMs) + "\n" + (Melodic.IsMelodic(Stage.Instrument) ? Text["results.bars"] + "  " + string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Melodic.LaneOf(i.Instrument) + 1 + ":\u00A0" + i.Hits + "/" + i.Notes))
                 : string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Text["instrument." + i.Instrument] + " " + i.Hits + "/" + i.Notes)));
             if (rival != null)

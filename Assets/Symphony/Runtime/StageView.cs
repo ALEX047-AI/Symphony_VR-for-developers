@@ -81,6 +81,7 @@ namespace SymphonyVR.Runtime
         private bool lanesVisible, handSticks;
 
         private readonly PictureScaler scaler = new PictureScaler();
+        private bool sharpen;
         private bool fitPicture;
         private float laneLight = 1;
 
@@ -136,7 +137,8 @@ namespace SymphonyVR.Runtime
             if (view != null) look.SetQuality(view, !profile.LowQuality && !headset && !Application.isMobilePlatform);
             scaler.Reset();
             fitPicture = !headset;
-            StageLook.SetScale(1);
+            StageLook.SetScale((float)scaler.Scale);
+            sharpen = !profile.LowQuality;
             if (look.Dress(shells, Worn("cymbals"), Worn("light")) && venueId != null) look.Apply(baseVenue, theme, hazePower, lightPower);
             UseLight(profile);
             string worn = Worn("band").Id;
@@ -504,9 +506,61 @@ namespace SymphonyVR.Runtime
 
         private void OnDestroy() => StageLook.SetScale(1); // в редакторе настройка конвейера общая
 
+        // ---------- Конфетти ----------
+
+        private Renderer confetti;
+        private Mesh confettiMesh;
+        private readonly Vector3[] flakes = new Vector3[Confetti.Count * 4];
+        private float celebrateAt = float.NegativeInfinity;
+
+        /// <summary>Хлопушки по краям сцены после удачного концерта.</summary>
+        public void Celebrate()
+        {
+            if (ReducedEffects) return;
+            if (confetti == null)
+            {
+                var colors = new Color[flakes.Length];
+                var triangles = new int[Confetti.Count * 6];
+                for (int i = 0; i < Confetti.Count; i++)
+                {
+                    Color tint = Colors[InstrumentIds.All[Confetti.At(i, 0).Tint]] * 0.75f;
+                    for (int k = 0; k < 4; k++) colors[i * 4 + k] = tint;
+                    int v = i * 4, t = i * 6;
+                    triangles[t] = triangles[t + 3] = v; triangles[t + 1] = v + 1; triangles[t + 2] = triangles[t + 4] = v + 2; triangles[t + 5] = v + 3;
+                }
+                confettiMesh = new Mesh { name = "Confetti" };
+                confettiMesh.MarkDynamic();
+                confettiMesh.vertices = flakes;
+                confettiMesh.normals = new Vector3[flakes.Length];
+                confettiMesh.uv = new Vector2[flakes.Length];
+                confettiMesh.colors = colors;
+                confettiMesh.triangles = triangles;
+                confettiMesh.bounds = new Bounds(new Vector3(0, 3, 3), new Vector3(12, 9, 9));
+                confetti = CreateRenderer("Confetti", confettiMesh, look.Glow(0, Color.white), transform);
+            }
+            celebrateAt = Time.time;
+        }
+
+        private void DrawConfetti()
+        {
+            if (confetti == null) return;
+            double time = Time.time - celebrateAt;
+            bool shown = time < Confetti.Duration;
+            if (confetti.enabled != shown) confetti.enabled = shown;
+            if (!shown) return;
+            for (int i = 0; i < Confetti.Count; i++)
+            {
+                var c = Confetti.At(i, time);
+                Quaternion turn = Quaternion.Euler(90 + (float)c.Flip * 57, (float)c.Turn * 57, 0);
+                Vector3 place = c.Place.ToUnity(), right = turn * new Vector3((float)c.Size, 0, 0), up = turn * new Vector3(0, (float)c.Size * 0.6f, 0);
+                flakes[i * 4] = place - right - up; flakes[i * 4 + 1] = place - right + up; flakes[i * 4 + 2] = place + right + up; flakes[i * 4 + 3] = place + right - up;
+            }
+            confettiMesh.vertices = flakes;
+        }
+
         private void LateUpdate()
         {
-            if (fitPicture && !KeepSharp && scaler.Add(Time.unscaledDeltaTime)) StageLook.SetScale((float)scaler.Scale);
+            if (fitPicture && !KeepSharp && scaler.Add(Time.unscaledDeltaTime, sharpen && !lanesVisible)) StageLook.SetScale((float)scaler.Scale);
             foreach (PadView pad in padViews.Values)
             {
                 float step = Time.deltaTime;
@@ -537,6 +591,7 @@ namespace SymphonyVR.Runtime
                 pad.Root.localScale = Vector3.one * (1 + pad.Flash * (cymbal ? 0 : 0.022f) * force);
             }
             FadeRival();
+            DrawConfetti();
             if (!handSticks) foreach (StickView stick in sticks) if (stick != null) MoveStick(stick);
         }
 

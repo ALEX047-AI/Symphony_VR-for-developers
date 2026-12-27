@@ -36,6 +36,8 @@ namespace SymphonyVR.Core
         /// <summary>Ракурс на компьютере: player, top или stage.</summary>
         public string CameraView = "player";
         public bool LowQuality;
+        /// <summary>Игрок прошёл знакомство с установкой или отказался от него.</summary>
+        public bool Met;
         /// <summary>Громкость музыки меню и зрителей; ноль выключает.</summary>
         /// <summary>Имя, которое видит соперник по сети; задаёт сам игрок.</summary>
         public string NetName = "";
@@ -111,7 +113,7 @@ namespace SymphonyVR.Core
             PlayerProfile p = Parse(Write());
             var fresh = new PlayerProfile();
             p.NetName = "";
-            p.LeftHanded = p.Seated = false;
+            p.LeftHanded = p.Seated = p.Met = false;
             p.HeightOffset = p.KitDistance = 0;
             p.KitScale = p.NoteSpeed = 1;
             p.BestConcert = 0;
@@ -125,7 +127,7 @@ namespace SymphonyVR.Core
         {
             ["profileVersion"] = CurrentVersion, ["language"] = Language, ["musicVolume"] = MusicVolume, ["drumVolume"] = DrumVolume,
             ["latencyMs"] = LatencyMs, ["masterVolume"] = MasterVolume, ["clickVolume"] = ClickVolume, ["visualOffsetMs"] = VisualOffsetMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
-            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["keyHints"] = KeyHints, ["menuVolume"] = MenuVolume, ["crowdVolume"] = CrowdVolume, ["rivalVolume"] = RivalVolume, ["netName"] = NetName, ["kitScale"] = KitScale, ["cameraDistance"] = CameraDistance, ["cameraHeight"] = CameraHeight, ["laneLight"] = LaneLight,
+            ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["met"] = Met, ["keyHints"] = KeyHints, ["menuVolume"] = MenuVolume, ["crowdVolume"] = CrowdVolume, ["rivalVolume"] = RivalVolume, ["netName"] = NetName, ["kitScale"] = KitScale, ["cameraDistance"] = CameraDistance, ["cameraHeight"] = CameraHeight, ["laneLight"] = LaneLight,
             ["judgements"] = Judgements, ["pauseOnFocusLoss"] = PauseOnFocusLoss, ["frameLimit"] = FrameLimit, ["venue"] = Venue, ["instrument"] = Instrument, ["lowDetail"] = LowDetail, ["lightStyle"] = LightStyle, ["lightPower"] = LightPower, ["lightMotion"] = LightMotion, ["hazePower"] = HazePower, ["crowdMotion"] = CrowdMotion, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(), ["wardrobe"] = Wardrobe.Write(), ["tour"] = Tour.ToDictionary(t => t.Key, t => (object)t.Value),
             ["favorites"] = List(Favorites), ["lessons"] = List(Lessons), ["challenges"] = List(Challenges), ["achievements"] = List(Achievements),
             ["history"] = History.Select(h => (object)new Dictionary<string, object>
@@ -171,6 +173,7 @@ namespace SymphonyVR.Core
                     Dictionary<string, object> r = Json.Obj(pair.Value, "Рекорд");
                     p.Best[pair.Key] = new BestResult { Score = Json.Int(r, "score", 0), Accuracy = Json.Num(r, "accuracy", 0), MaxCombo = Json.Int(r, "maxCombo", 0) };
                 }
+            p.Met = Json.Bool(o, "met", p.History.Count + p.Lessons.Count > 0); // в старых профилях знакомства не было
             return p;
         }
 

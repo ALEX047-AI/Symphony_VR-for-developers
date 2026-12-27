@@ -51,10 +51,13 @@ namespace SymphonyVR.Runtime
             RestoreVenue();
             SetInstrument(Melodic.Kit);
             goBack = null;
+            meeting = null;
             var items = new List<MenuItem>
             {
-                Item("menu.play", () => { chosenRival = null; duoChosen = false; ShowSongs(); }), Item("menu.tour", () => ShowTour()), Item("menu.training", ShowLessons), Item("menu.challenges", ShowChallenges),
-                Item("menu.composer", ShowComposer), Item("menu.concert", ShowConcert), Item("menu.rival", ShowRivals), Item("menu.free", StartFreePlay)
+                NextItem(),
+                Item("menu.play", () => { chosenRival = null; duoChosen = false; ShowSongs(); }), Item("menu.tour", () => ShowTour()), Item("menu.concert", ShowConcert),
+                Item("menu.training", ShowLessons), Item("menu.challenges", ShowChallenges), Item("menu.rival", ShowRivals),
+                Item("menu.free", StartFreePlay), Item("menu.composer", ShowComposer)
             };
             if (!Application.isMobilePlatform && !Hands.HeadsetActive) items.Add(Item("menu.create", ShowCreate));
             else items.Add(Item("menu.create", ShowRecordings));
@@ -66,8 +69,9 @@ namespace SymphonyVR.Runtime
             if (Hands.HeadsetActive) items.Add(Item("menu.diagnostics", StartDiagnostics));
             if (!Application.isMobilePlatform) items.Add(Item("menu.quit", Application.Quit));
             settingsInPause = false;
-            Screen.Footer = Text[Hands.HeadsetActive ? "menu.hint.vr" : "menu.hint"];
+            Screen.Footer = Text[Hands.HeadsetActive ? "menu.hint.main.vr" : "menu.hint.main"];
             Screen.ShowMenu(Text["title"], "", items, -1, null, true);
+            Screen.Footer = Text[Hands.HeadsetActive ? "menu.hint.vr" : "menu.hint"];
         }
 
         private const int CoverSize = 256;
@@ -297,6 +301,7 @@ namespace SymphonyVR.Runtime
             }
             items.Add(Item("echo", ShowEcho));
             items.Add(Item("plan", ShowPlan));
+            items.Add(Item("meet", ShowWelcome));
             items.Add(Item("menu.back", ShowMain));
             Lesson next = lessons.FirstOrDefault(l => !Profile.Lessons.Contains(l.Id));
             Screen.ShowMenu(Text["menu.training"], Text.Format("training.hint", Lesson.PassAccuracy * 100), items, next == null ? 0 : chapters.IndexOf(next.Chapter));
