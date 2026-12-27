@@ -139,8 +139,18 @@ namespace SymphonyVR.Core
                     double turn = a + (random.Next() - 0.5) * 0.02, h = 0.95 + random.Next() * 0.2;
                     var at = new Vec3(Math.Sin(turn) * r, y, Math.Cos(turn) * r);
                     Look look = RandomLook(random, cloth);
-                    parts.Add(Part("far", Finish.Cloth, at, MeshData.Smooth(new[,] { { 0.2, 0 }, { 0.22, h * 0.62 }, { 0.09, h * 0.78 }, { 0, h * 0.8 } }, 6).Scaled(1, 1, 0.65), null, look.Top * 0.7));
-                    parts.Add(Part("far-head", Finish.Cloth, at + new Vec3(0, h * 0.95, 0), MeshData.Sphere(0.105, 6, 4), null, random.Next() < 0.5 ? look.Skin * 0.7 : look.Hair));
+                    int first = parts.Count;
+                    parts.Add(Part("far", Finish.Cloth, at, MeshData.Smooth(new[,] { { 0.17, 0 }, { 0.2, h * 0.55 }, { 0.17, h * 0.7 }, { 0.06, h * 0.79 }, { 0, h * 0.8 } }, 6).Scaled(1, 1, 0.65).Turned(turn), null, look.Top * 0.7));
+                    parts.Add(Part("far-head", Finish.Cloth, at + new Vec3(0, h * 0.93, 0), MeshData.Sphere(1, 6, 4).Scaled(0.082, 0.11, 0.09), null, look.Skin * 0.7));
+                    parts.Add(Part("far-hair", Finish.Cloth, at + new Vec3(Math.Sin(turn) * 0.025, h * 0.93 + 0.032, Math.Cos(turn) * 0.025), MeshData.Sphere(1, 6, 3).Scaled(0.09, 0.1, 0.095), null, look.Hair));
+                    // Рост 1,2 от высоты шеи даёт плечи там же, где у ближних зрителей.
+                    double size = h * 1.05;
+                    var body = new Body { Feet = at, Height = size, Turn = turn };
+                    bool up = cloth == ArenaCloth && random.Next() < 0.3;
+                    if (up)
+                        foreach (int side in new[] { -1, 1 })
+                            parts.Add(Thin("far-arm" + (side < 0 ? "-left" : "-right"), Finish.Cloth, body.At(side * 0.15, 0.68, 0), body.At(side * 0.21, 1.03, 0.05), 0.045, 0.035, 5, look.Top * 0.7));
+                    Enliven(parts, first, body, -0.1, up ? Pose.Raised : Pose.Rest, true);
                 }
         }
 

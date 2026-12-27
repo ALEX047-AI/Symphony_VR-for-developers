@@ -42,6 +42,7 @@ namespace SymphonyVR.Core
         {
             double h = body.Height;
             int rings = segments > 10 ? 3 : 1;
+            int first = parts.Count;
             void Limb(string part, Vec3 from, Vec3 to, double r0, double r1, Finish finish, Vec3 tint) =>
                 parts.Add(Part(name + part, finish, from, MeshData.Capsule((to - from).Length, r0 * h, r1 * h, Math.Max(6, segments - 2), rings), to - from, tint));
             void Shape(string part, Vec3 at, MeshData mesh, Finish finish, Vec3 tint) => parts.Add(Part(name + part, finish, at, mesh.Turned(body.Turn), null, tint));
@@ -71,7 +72,26 @@ namespace SymphonyVR.Core
                     : pose == Pose.Clap ? (body.At(side * 0.145, 0.665, 0.07), body.At(side * 0.016, 0.74, 0.16))
                     : pose == Pose.Seated ? (body.At(side * 0.135, 0.63 + shift, 0.03), body.At(side * 0.07, 0.53 + shift, 0.17))
                     : (body.At(side * 0.14, 0.635, -0.005), body.At(side * 0.135, 0.485, 0.045));
-                AddArm(parts, name + "-arm", shoulder, elbow, hand, h, look, segments);
+                AddArm(parts, name + "-arm" + (side < 0 ? "-left" : "-right"), shoulder, elbow, hand, h, look, segments);
+            }
+            Enliven(parts, first, body, shift, pose, segments <= 8);
+        }
+
+        /// <summary>Отмечает, что в детали двигается: тело, голова, глаза или рука. Ритм у каждого свой и зависит от места.</summary>
+        private static void Enliven(List<ModelPart> parts, int first, Body body, double shift, Pose pose, bool crowd)
+        {
+            double phase = body.Feet.X * 3.71 + body.Feet.Z * 5.33;
+            var life = new Life { Neck = body.At(0, 0.86 + shift, 0), Turn = body.Turn, Phase = phase - Math.Floor(phase), Height = body.Height, Rise = body.Height * (0.86 + shift), Crowd = crowd };
+            for (int i = first; i < parts.Count; i++)
+            {
+                string part = parts[i].Name;
+                bool Is(string end) => part.EndsWith(end);
+                life.Kind = Is("-eye") ? LifeKind.Eye : Is("-brow") ? LifeKind.Brow : Is("-mouth") ? LifeKind.Mouth
+                    : Is("-head") || Is("-hair") || Is("-ear") || Is("-nose") || Is("-glasses") || part == "headphones" ? LifeKind.Head
+                    : Is("-arm-left") ? (pose == Pose.Raised ? LifeKind.RaisedLeft : pose == Pose.Clap ? LifeKind.ClapLeft : pose == Pose.Rest ? LifeKind.RestLeft : LifeKind.Body)
+                    : Is("-arm-right") ? (pose == Pose.Raised ? LifeKind.RaisedRight : pose == Pose.Clap ? LifeKind.ClapRight : pose == Pose.Rest ? LifeKind.RestRight : LifeKind.Body)
+                    : LifeKind.Body;
+                parts[i].Life = life;
             }
         }
 
@@ -102,9 +122,23 @@ namespace SymphonyVR.Core
             int rings = segments > 10 ? 3 : 1, sides = Math.Max(6, segments - 2);
             ModelPart Bone(Vec3 a, Vec3 b, double r0, double r1, Vec3 tint) => Part(name, Finish.Cloth, a, MeshData.Capsule((b - a).Length, r0 * h, r1 * h, sides, rings), b - a, tint);
             Vec3 wrist = elbow + (hand - elbow) * 0.84;
-            parts.Add(Bone(shoulder, elbow, 0.031, 0.024, look.Top));
+            ModelPart upper = Bone(shoulder, elbow, 0.031, 0.024, look.Top);
+            if (Moves(name)) upper.Gesture = new Gesture { Shoulder = shoulder, Elbow = elbow, Hand = hand, Along = new Vec3(0, -0.012, 0) };
+            parts.Add(upper);
             parts.Add(Bone(elbow, wrist, 0.0235, 0.0165, look.Top));
             parts.Add(Bone(wrist, hand, 0.0165, 0.02, look.Skin));
+        }
+
+        /// <summary>Руки, которые двигаются отдельно от тела. Их предметы называются так же, с приставкой после имени.</summary>
+        public static readonly string[] MovingArms = { "arm-move", "arm-also", "arm-left", "arm-right" };
+        private static bool Moves(string name) => Array.IndexOf(MovingArms, name) >= 0;
+
+        private static void Play(List<ModelPart> parts, string arm, string kind, Vec3 along, Vec3? across = null)
+        {
+            Gesture gesture = parts.Find(p => p.Name == arm && p.Gesture != null).Gesture;
+            gesture.Kind = kind;
+            gesture.Along = along;
+            gesture.Across = across ?? new Vec3(0, 0, 0);
         }
 
         /// <summary>Рука к заданной точке: локоть опускается вниз и наружу, как при игре на инструменте.</summary>
@@ -114,6 +148,8 @@ namespace SymphonyVR.Core
             Vec3 elbow = (shoulder + hand) * 0.5 + (body.At(side * 0.05, -0.075, -0.02) - body.At(0, 0, 0));
             AddArm(parts, name, shoulder, elbow, hand, body.Height, look, 16);
         }
+
+        private static Life Of(Life owner, LifeKind kind) { owner.Kind = kind; return owner; }
 
         /// <summary>Группы людей, которые качаются в такт со сдвигом фазы. В студии зрителей нет.</summary>
         public static List<List<ModelPart>> Crowd(string venue)
@@ -135,15 +171,24 @@ namespace SymphonyVR.Core
                     Look look = RandomLook(random, hall ? HallCloth : ArenaCloth);
                     double mood = random.Next();
                     Pose pose = hall ? Pose.Seated : mood < 0.38 ? Pose.Raised : mood < 0.7 ? Pose.Clap : Pose.Rest;
+                    int first = group.Count;
                     AddPerson(group, "listener", body, look, pose, 8);
+                    Life owner = group[first].Life;
+                    if (row < 1) // у ближнего ряда видны глаза
+                        foreach (int side in new[] { -1, 1 })
+                            group.Add(new ModelPart { Name = "listener-eye", Finish = Finish.Rubber, Position = body.At(side * 0.018, 0.93 + (hall ? 0.27 - 0.5 : 0), 0.059), Mesh = MeshData.Sphere(body.Height * 0.0062, 5, 3), Life = Of(owner, LifeKind.Eye) });
                     if (pose == Pose.Raised && mood < 0.24)
-                        group.Add(Tube("light-stick", Finish.Glow, body.At(0.14, 1.07, 0.06), body.At(0.15, 1.2, 0.07), 0.011, 0.011, 6, mood < 0.12 ? new Vec3(1, 1, 1) : new Vec3(2.2, 0.5, 1.4)));
+                    {
+                        ModelPart stick = Tube("light-stick", Finish.Glow, body.At(0.14, 1.07, 0.06), body.At(0.15, 1.2, 0.07), 0.011, 0.011, 6, mood < 0.12 ? new Vec3(1, 1, 1) : new Vec3(2.2, 0.5, 1.4));
+                        stick.Life = Of(owner, LifeKind.RaisedRight);
+                        group.Add(stick);
+                    }
                 }
             }
             return groups;
         }
 
-        /// <summary>Дирижёр: тело и две руки с опорой в плече; точка плеча — Position первой детали руки.</summary>
+        /// <summary>Дирижёр: тело и две руки. Правая ведёт сетку такта, левая поддерживает её мягче.</summary>
         public static List<ModelPart> Conductor()
         {
             var body = new Body { Feet = new Vec3(-1.75, 0, 3.6), Height = 1.78, Turn = -0.35 };
@@ -167,6 +212,8 @@ namespace SymphonyVR.Core
                 string name = side < 0 ? "arm-left" : "arm-right";
                 Vec3 shoulder = body.At(side * 0.098, 0.785, 0), elbow = body.At(side * 0.185, 0.7, 0.09), hand = body.At(side * 0.17, 0.81, 0.235);
                 AddArm(parts, name, shoulder, elbow, hand, h, look, 18);
+                Vec3 aside = body.At(side > 0 ? 0.075 : -0.03, 0, 0) - body.At(0, 0, 0);
+                Play(parts, name, "conduct", new Vec3(0, side > 0 ? 0.13 : 0.06, 0), aside);
                 if (side > 0)
                     parts.Add(Part("arm-right-baton", Finish.Glow, hand, MeshData.Lathe(new[,] { { 0, -0.03 }, { 0.009, -0.02 }, { 0.004, 0.02 }, { 0.002, 0.36 }, { 0, 0.365 } }, 8), body.At(-0.1, 0.35, 0.8) - body.At(0, 0, 0), new Vec3(1.6, 1.6, 1.6)));
             }
@@ -177,9 +224,16 @@ namespace SymphonyVR.Core
         private static void AddFace(List<ModelPart> parts, string name, Body body, Look look, bool glasses)
         {
             double h = body.Height;
+            int first = parts.Count;
             foreach (int side in new[] { -1, 1 })
             {
-                parts.Add(Part(name + "-eye", Finish.Rubber, body.At(side * 0.018, 0.93, 0.0585), MeshData.Sphere(h * (glasses ? 0.0125 : 0.0045), 12, 6)));
+                if (glasses) parts.Add(Part(name + "-lens-glasses", Finish.Rubber, body.At(side * 0.018, 0.93, 0.0585), MeshData.Sphere(h * 0.0125, 12, 6)));
+                else
+                {
+                    // Белок и зрачок: по ним видно, куда человек смотрит, и как он моргает.
+                    parts.Add(Part(name + "-eye", Finish.Skin, body.At(side * 0.018, 0.93, 0.0535), MeshData.Sphere(1, 8, 5).Scaled(h * 0.0105, h * 0.0078, h * 0.0055).Turned(body.Turn)));
+                    parts.Add(Part(name + "-eye", Finish.Rubber, body.At(side * 0.0175, 0.93, 0.0565), MeshData.Sphere(1, 8, 5).Scaled(h * 0.0052, h * 0.006, h * 0.0036).Turned(body.Turn)));
+                }
                 parts.Add(Tube(name + "-brow", Finish.Cloth, body.At(side * 0.01, 0.944, 0.0595), body.At(side * 0.027, 0.945, 0.054), 0.0032, 0.0028, 6, look.Hair));
                 parts.Add(Part(name + "-ear", Finish.Cloth, body.At(side * 0.0465, 0.922, 0.004), MeshData.Sphere(h * 0.0115, 10, 6), null, look.Skin));
             }
@@ -187,6 +241,7 @@ namespace SymphonyVR.Core
                 parts.Add(Tube(name + "-mouth", Finish.Cloth, body.At(0, 0.8925, 0.0545), body.At(side * 0.0135, 0.8955, 0.052), 0.0028, 0.0018, 6, look.Skin * 0.55));
             if (glasses) parts.Add(Tube(name + "-glasses", Finish.Rubber, body.At(-0.046, 0.932, 0.05), body.At(0.046, 0.932, 0.05), 0.0035, 0.0035, 6));
             parts.Add(Tube(name + "-nose", Finish.Cloth, body.At(0, 0.927, 0.0605), body.At(0, 0.912, 0.0665), 0.0055, 0.0095, 8, look.Skin));
+            Enliven(parts, first, body, 0, Pose.Rest, false);
         }
 
         /// <summary>Басист, клавишник и гитарист: их партии слышны в аккомпанементе. Детали с именем arm-move качаются отдельно.</summary>
@@ -213,6 +268,7 @@ namespace SymphonyVR.Core
                 keys.Add(Tube("headphones", Finish.Rubber, body.At(side * 0.056, 0.935, 0.0), body.At(side * 0.03, 1.0, -0.004), 0.007, 0.007, 8));
             }
             keys.Add(Tube("headphones", Finish.Rubber, body.At(-0.03, 1.0, -0.004), body.At(0.03, 1.0, -0.004), 0.007, 0.007, 8));
+            Enliven(keys, keys.Count - 5, body, 0, Pose.Rest, false);
             var level = new[] { (Y: 0.56, Z: 0.21, W: 1.18), (Y: 0.66, Z: 0.29, W: 0.92) };
             for (int k = 0; k < level.Length; k++)
             {
@@ -233,8 +289,11 @@ namespace SymphonyVR.Core
                 keys.Add(Tube("keyboard-stand", Finish.Metal, body.At(side * 0.29, 0.01, 0.32), body.At(side * 0.29, 0.53, 0.17), 0.014, 0.014, 10));
             }
             keys.Add(Tube("keyboard-stand", Finish.Metal, body.At(-0.29, 0.25, 0.2), body.At(0.29, 0.25, 0.2), 0.012, 0.012, 10));
-            AddReach(keys, "arm-left", body, -1, body.At(-0.13, 0.6, 0.17), look);
-            AddReach(keys, "arm-move", body, 1, body.At(0.13, 0.6, 0.17), look);
+            AddReach(keys, "arm-also", body, -1, body.At(-0.13, 0.605, 0.17), look);
+            AddReach(keys, "arm-move", body, 1, body.At(0.13, 0.605, 0.17), look);
+            Vec3 reach = body.At(0.05, 0, 0) - body.At(0, 0, 0);
+            Play(keys, "arm-also", "keys", new Vec3(0, -0.014, 0), reach * -0.6);
+            Play(keys, "arm-move", "keys", new Vec3(0, -0.018, 0), reach);
             return new List<List<ModelPart>> { bass, keys, guitar };
         }
 
@@ -266,7 +325,8 @@ namespace SymphonyVR.Core
             }
             parts.Add(Tube(name + "-strap", Finish.Rubber, hip + neck * 0.31 + new Vec3(-0.05, 0.1, 0), body.At(-0.06, 0.82, 0.02), 0.014, 0.014, 8));
             AddReach(parts, "arm-neck", body, 1, hip + neck * 0.78 + new Vec3(0, -0.035, -0.02), look);
-            AddReach(parts, "arm-move", body, -1, hip + neck * 0.0 + new Vec3(0, 0.05, -0.065), look);
+            AddReach(parts, "arm-move", body, -1, hip + neck * 0.0 + new Vec3(0, 0.03, -0.065), look);
+            Play(parts, "arm-move", strings == 4 ? "tap" : "strum", new Vec3(0.012, strings == 4 ? -0.025 : 0.045, 0));
             return parts;
         }
     }

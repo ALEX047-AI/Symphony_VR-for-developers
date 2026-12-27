@@ -9,21 +9,31 @@ namespace SymphonyVR.Core
     public sealed class PictureScaler
     {
         public const double Smallest = 0.7, Largest = 1.5, SlowFrame = 0.019;
-        private const double Window = 1.5, Pause = 0.1, Share = 0.08, Step = 0.1, Help = 0.7, Sharper = 0.25, Free = 0.01;
+        private const double Window = 1.5, Pause = 0.1, Share = 0.08, Step = 0.1, Help = 0.7, Sharper = 0.25, Free = 0.01, Again = 20;
         private double time, before, best = 1;
         private int frames, slow;
+        private double waited;
         private bool settled, trying, tried;
 
         public double Scale { get; private set; } = 1;
 
         /// <summary>Начинает наблюдение заново. Найденный запас или его отсутствие помнится.</summary>
-        public void Reset() { if (trying) { trying = false; tried = true; } Scale = best; time = before = 0; frames = slow = 0; settled = false; }
+        public void Reset() { if (trying) { trying = false; tried = true; } Scale = best; time = before = 0; frames = slow = 0; waited = 0; settled = false; }
 
         /// <summary>Возвращает true, если размер изменился.</summary>
         /// <param name="roomy">Можно пробовать крупнее: идёт меню, а не игра.</param>
         public bool Add(double frame, bool roomy = false)
         {
-            if (settled || frame <= 0 || frame > Pause) return false; // загрузка или свёрнутое окно
+            if (frame <= 0 || frame > Pause) return false; // загрузка или свёрнутое окно
+            if (settled)
+            {
+                // Компьютер мог быть занят другой программой: через некоторое время наблюдение начинается снова.
+                waited += frame;
+                if (waited < Again) return false;
+                settled = false;
+                time = before = waited = 0;
+                frames = slow = 0;
+            }
             time += frame;
             frames++;
             if (frame > SlowFrame) slow++;

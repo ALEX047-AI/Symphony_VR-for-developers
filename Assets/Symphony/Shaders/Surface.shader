@@ -42,10 +42,11 @@ Shader "Symphony/Surface"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "StageCommon.hlsl"
+            #include "StageLife.hlsl"
 
             TEXTURECUBE(_StageCube); SAMPLER(sampler_StageCube);
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 lifeA : TEXCOORD1; float4 lifeB : TEXCOORD2; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -63,6 +64,7 @@ Shader "Symphony/Surface"
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_TRANSFER_INSTANCE_ID(i, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                Enliven(i.positionOS.xyz, i.normalOS, i.lifeA, i.lifeB);
                 o.positionWS = TransformObjectToWorld(i.positionOS.xyz);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(i.normalOS);
@@ -155,11 +157,18 @@ Shader "Symphony/Surface"
                 surface.albedo = albedo;
                 surface.metallic = metallic;
                 surface.smoothness = smooth;
-                surface.occlusion = 1;
+                // У ног людей и у низа предметов рассеянного света меньше: фигуры стоят на полу, а не парят.
+                float deck = dot(p.xz, p.xz) < 34 ? -0.2 : -0.95;
+                surface.occlusion = kind == 6 && n.y < 0.75 ? 0.5 + 0.5 * saturate((p.y - deck) * 1.3) : 1;
                 surface.emission = _EmissionColor.rgb * (dot(_EmissionColor.rgb, 1) > 0 ? i.color.rgb : 1);
                 surface.alpha = 1;
                 half3 color = UniversalFragmentPBR(data, surface).rgb;
 
+                if (kind == 6) // мягкая граница света и тени на лицах и одежде
+                {
+                    half lit = dot(n, _MainLightPosition.xyz);
+                    color += albedo * _MainLightColor.rgb * (saturate((lit + 0.45) / 1.45) - saturate(lit)) * 0.3;
+                }
                 half facing = saturate(dot(n, view)), rough = 1 - smooth;
                 half3 specular = lerp(0.04, albedo, metallic), fresnel = specular + (max(smooth, specular) - specular) * pow(1 - facing, 5);
                 color += SAMPLE_TEXTURECUBE_LOD(_StageCube, sampler_StageCube, reflect(-view, n), rough * 5).rgb * fresnel * _Reflection * (1 - rough * 0.55);
@@ -183,11 +192,14 @@ Shader "Symphony/Surface"
             #pragma fragment Fragment
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+            #include "StageCommon.hlsl"
+            #include "StageLife.hlsl"
             float3 _LightDirection;
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 lifeA : TEXCOORD1; float4 lifeB : TEXCOORD2; UNITY_VERTEX_INPUT_INSTANCE_ID };
             float4 Vertex(Attributes i) : SV_POSITION
             {
                 UNITY_SETUP_INSTANCE_ID(i);
+                Enliven(i.positionOS.xyz, i.normalOS, i.lifeA, i.lifeB);
                 return ApplyShadowClamping(TransformWorldToHClip(ApplyShadowBias(TransformObjectToWorld(i.positionOS.xyz), TransformObjectToWorldNormal(i.normalOS), _LightDirection)));
             }
             half4 Fragment() : SV_Target { return 0; }
@@ -204,13 +216,16 @@ Shader "Symphony/Surface"
             #pragma vertex Vertex
             #pragma fragment Fragment
             #pragma multi_compile_instancing
-            struct Attributes { float4 positionOS : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            #include "StageCommon.hlsl"
+            #include "StageLife.hlsl"
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 lifeA : TEXCOORD1; float4 lifeB : TEXCOORD2; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Varyings { float4 positionCS : SV_POSITION; UNITY_VERTEX_OUTPUT_STEREO };
             Varyings Vertex(Attributes i)
             {
                 Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                Enliven(i.positionOS.xyz, i.normalOS, i.lifeA, i.lifeB);
                 o.positionCS = TransformObjectToHClip(i.positionOS.xyz);
                 return o;
             }

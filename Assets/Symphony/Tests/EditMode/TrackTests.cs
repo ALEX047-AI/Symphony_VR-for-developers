@@ -32,7 +32,7 @@ namespace SymphonyVR.Tests
             foreach (DemoSong song in DemoSong.CreateAll())
             {
                 float[] data = song.AtSpeed(2).RenderBacking();
-                Assert.IsTrue(data.Max(Math.Abs) <= 0.71f && data.All(v => !float.IsNaN(v)));
+                Assert.IsTrue(data.Max(Math.Abs) <= 0.94f && data.All(v => !float.IsNaN(v)));
                 Assert.IsTrue(data.Select(v => (double)v * v).Average() > 1e-4, song.Map.TrackId + " почти не слышна");
                 prints.Add(string.Join(",", data.Skip(30000).Take(50).Select(v => Math.Round(v, 3))));
             }

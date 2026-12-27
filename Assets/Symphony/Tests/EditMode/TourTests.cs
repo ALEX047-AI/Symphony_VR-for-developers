@@ -21,6 +21,37 @@ namespace SymphonyVR.Tests
                 Assert.IsTrue(StageModel.Venues.Contains(stop.Venue), stop.Id);
             }
             Assert.IsTrue(StageModel.Venues.All(v => Tour.Stops.Any(s => s.Venue == v)));
+            Assert.IsTrue(Melodic.Profiles.All(p => Tour.Stops.Any(s => s.Profile == p)), "не все инструменты есть в турне");
+            foreach (TourStop stop in Tour.Stops) Assert.AreEqual(stop.Profile, stop.CreateTrack(songs).Map.InstrumentProfile);
+        }
+
+        [Test]
+        public void SongNames_FollowLanguage()
+        {
+            foreach (DemoSong song in DemoSong.CreateAll())
+            {
+                string title = song.Map.Title, artist = song.Map.Artist;
+                Names.Apply(song.Map, song.Map.TrackId, true);
+                Assert.IsFalse((song.Map.Title + song.Map.Artist).Any(c => c >= 'А' && c <= 'я'), song.Map.TrackId);
+                Names.Apply(song.Map, song.Map.TrackId, false);
+                Assert.IsTrue(song.Map.Title == title && song.Map.Artist == artist);
+            }
+            Beatmap russian = Composer.Compose("rock", 7).Map, english;
+            Names.English = true;
+            try { english = Composer.Compose("rock", 7).Map; } finally { Names.English = false; }
+            Assert.IsFalse(english.Title.Any(c => c >= 'А' && c <= 'я'));
+            Assert.IsTrue(russian.Title != english.Title && russian.Notes.Count == english.Notes.Count && russian.TrackId == english.TrackId);
+        }
+
+        [Test]
+        public void ConcertPlan_KeepsInstrument()
+        {
+            var plan = new ConcertPlan();
+            plan.Items.Add(new ConcertPlan.Item { TrackId = "canon", Profile = Melodic.Bells });
+            List<object> written = plan.Write();
+            Assert.AreEqual(Melodic.Bells, ConcertPlan.Parse(written).Items[0].Profile);
+            ((Dictionary<string, object>)written[0]).Remove("instrument"); // программа из прошлой версии
+            Assert.AreEqual(Melodic.Kit, ConcertPlan.Parse(written).Items[0].Profile);
         }
 
         [TestCase(0, 0)]

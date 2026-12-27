@@ -181,7 +181,7 @@ namespace SymphonyVR.Tests
             DemoSong song = DemoSong.CreateAll()[2];
             float[] audio = song.RenderBacking();
             Make.Near(song.Map.Duration, (double)audio.Length / SoundSynth.SampleRate, 0.001);
-            Assert.IsTrue(audio.All(v => Math.Abs(v) <= 0.71f));
+            Assert.IsTrue(audio.All(v => Math.Abs(v) <= 0.94f));
         }
 
         [Test]

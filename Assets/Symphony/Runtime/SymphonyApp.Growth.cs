@@ -74,7 +74,7 @@ namespace SymphonyVR.Runtime
             {
                 ConcertPlan.Item c = Profile.Concert.Items[i];
                 int index = i;
-                items.Add(new MenuItem(() => Text.Format("concert.item", index + 1, TitleOf(c.TrackId), Text["difficulty." + c.Difficulty], VenueName(c.Venue)), () => EditConcertItem(index, 0)));
+                items.Add(new MenuItem(() => Text.Format("concert.item", index + 1, TitleOf(c.TrackId), Text["difficulty." + c.Difficulty], VenueName(c.Venue)) + (Melodic.IsMelodic(c.Profile) ? ", " + Text["profile." + c.Profile] : ""), () => EditConcertItem(index, 0)));
             }
             if (Profile.Concert.Items.Count < ConcertPlan.MaxItems)
                 items.Add(Item("concert.add", () =>
@@ -103,6 +103,9 @@ namespace SymphonyVR.Runtime
                 Choice(() => Text.Format("settings.venue", VenueName(c.Venue)), side => { c.Venue = Turn(Themes.Ids, c.Venue, side); Changed(); }),
                 Choice(() => Text.Format("concert.place", index + 1), side => { int to = Mathf.Clamp(index + side, 0, plan.Items.Count - 1); plan.Move(index, side); planItem = to; Changed(); })
             };
+            // У своих карт партия одна, поэтому выбирать инструмент можно только для композиций игры.
+            if (library.Any(t => t.Map.TrackId == c.TrackId && t.Demo != null))
+                items.Insert(1, Choice(() => Text.Format("song.instrument", Text["profile." + c.Profile]), side => { c.Profile = Turn(Melodic.Profiles, c.Profile, side); Changed(); }));
             if (plan.Items.Count > 1) items.Add(Item("concert.remove", () => { plan.Items.RemoveAt(index); Save(); ShowConcertPlan(0); }));
             items.Add(Item("studio.done", goBack));
             Screen.ShowMenu(Text["concert.edit"], "", items, select);
@@ -114,9 +117,9 @@ namespace SymphonyVR.Runtime
             goBack = ShowMain;
             // Карту игрока могли удалить: такой номер пропускается, а не ломает концерт.
             List<(Track Track, string Venue)> program = Profile.Concert.Items.Select(i => (Track: library.FirstOrDefault(t => t.Map.TrackId == i.TrackId), Item: i))
-                .Where(x => x.Track != null).Select(x => (x.Track.Demo == null ? x.Track : Track.From(x.Track.Demo, x.Item.Difficulty), x.Item.Venue)).ToList();
+                .Where(x => x.Track != null).Select(x => (x.Track.Demo == null ? x.Track : Track.From(x.Track.Demo, x.Item.Difficulty, x.Item.Profile), x.Item.Venue)).ToList();
             bool standard = Json.Write(Profile.Concert.Write()) == Json.Write(ConcertPlan.Default().Write());
-            string list = string.Join("\n", program.Select((t, i) => i + 1 + ". " + t.Track.Map.Title + ", " + VenueName(t.Venue)));
+            string list = string.Join("\n", program.Select((t, i) => i + 1 + ". " + t.Track.Map.Title + (Melodic.IsMelodic(t.Track.Map.InstrumentProfile) ? " — " + Text["profile." + t.Track.Map.InstrumentProfile].ToLowerInvariant() : "") + ", " + VenueName(t.Venue)));
             var items = new List<MenuItem>();
             if (program.Count > 0)
             {
@@ -182,6 +185,7 @@ namespace SymphonyVR.Runtime
             }
             session.Update(time);
             Stage.ShowNotes(current.ShowNotes ? session.Engine : null, shown);
+            Stage.Cheer = (float)CrowdMood.Of(session.Engine.Combo);
             Stage.ShowBeat(Math.Max(0, beat), map.BeatsPerBar, time >= 0 && time < map.Duration);
             Screen.ShowProgress((float)Math.Min(1, time / map.Duration));
             Screen.ShowScore(Text.Format(current.ShowNotes ? "listen.lesson" : "listen.now", map.Title, map.Artist));
@@ -207,7 +211,7 @@ namespace SymphonyVR.Runtime
             float turn = Mathf.Sin((float)(beat % 96) / 96 * Mathf.PI * 2) * 48, far = 2.5f + Mathf.Sin((float)(beat % 64) / 64 * Mathf.PI * 2) * 0.6f;
             var target = new Vector3(0, 0.95f, 0.75f);
             Vector3 place = target + Quaternion.Euler(0, turn, 0) * new Vector3(0, 1.05f, -far);
-            float smooth = 1 - Mathf.Exp(-2 * Time.unscaledDeltaTime);
+            float smooth = 1 - Mathf.Exp(-2 * Time.deltaTime);
             View.transform.position = Vector3.Lerp(View.transform.position, place, smooth);
             View.transform.rotation = Quaternion.Slerp(View.transform.rotation, Quaternion.LookRotation(target - View.transform.position), smooth);
         }

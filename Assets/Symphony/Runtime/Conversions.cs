@@ -36,11 +36,42 @@ namespace SymphonyVR.Runtime
         /// <summary>Склеивает детали одного материала в одну сетку: меньше вызовов отрисовки, что важно для Quest.</summary>
         public static Mesh Combine(IEnumerable<ModelPart> parts, Vector3 pivot, string label)
         {
-            CombineInstance[] pieces = parts.Select(p => new CombineInstance { mesh = p.ToUnityMesh(pivot), transform = Matrix4x4.identity }).ToArray();
+            List<ModelPart> pieces = parts.ToList();
+            int count = pieces.Sum(p => p.Mesh.Vertices.Count), at = 0;
+            bool alive = pieces.Any(p => p.Life.Kind != LifeKind.None);
+            var vertices = new Vector3[count];
+            var normals = new Vector3[count];
+            var uv = new Vector2[count];
+            var colors = new Color[count];
+            Vector4[] first = alive ? new Vector4[count] : null, second = alive ? new Vector4[count] : null;
+            var triangles = new List<int>(pieces.Sum(p => p.Mesh.Triangles.Count));
+            foreach (ModelPart part in pieces)
+            {
+                MeshData source = part.Mesh;
+                Color tint = part.Tint.ToColor();
+                Life life = part.Life;
+                Vector3 neck = life.Neck.ToUnity() - pivot;
+                var a = new Vector4(neck.x, neck.y, neck.z, (float)life.Turn);
+                var b = new Vector4((int)life.Kind, (float)life.Phase, (float)life.Height * (life.Crowd ? 1 : -1), Mathf.Max(0.1f, (float)life.Rise));
+                foreach (int t in source.Triangles) triangles.Add(at + t);
+                for (int i = 0; i < source.Vertices.Count; i++, at++)
+                {
+                    vertices[at] = part.ToWorld(source.Vertices[i]).ToUnity() - pivot;
+                    normals[at] = part.ToWorld(source.Normals[i], true).ToUnity();
+                    uv[at] = new Vector2((float)source.U[i], (float)source.V[i]);
+                    colors[at] = tint;
+                    if (alive) { first[at] = a; second[at] = b; }
+                }
+            }
             var mesh = new Mesh { name = label };
-            if (pieces.Sum(p => p.mesh.vertexCount) > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-            mesh.CombineMeshes(pieces, true);
-            foreach (CombineInstance p in pieces) Object.Destroy(p.mesh);
+            if (count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.uv = uv;
+            mesh.colors = colors;
+            if (alive) { mesh.SetUVs(1, first); mesh.SetUVs(2, second); }
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
             return mesh;
         }
     }

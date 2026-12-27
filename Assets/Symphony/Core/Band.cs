@@ -17,6 +17,10 @@ namespace SymphonyVR.Core
         private static readonly ConcurrentDictionary<(Timbre, int), float[]> Tables = new ConcurrentDictionary<(Timbre, int), float[]>();
         private readonly float[] clean, driven;
         private bool drive;
+        private ulong played;
+
+        /// <summary>Громкость исполнения в зависимости от времени, 1 — как записано. С ней ноты слегка неровные, как у живых людей.</summary>
+        public Func<double, double> Expression { get; set; }
 
         public Band(int samples) { clean = new float[samples]; driven = new float[samples]; }
 
@@ -91,16 +95,26 @@ namespace SymphonyVR.Core
         {
             if (length <= 0 || start < 0) return;
             float[] data = drive ? driven : clean;
+            if (Expression != null)
+            {
+                var hand = new SeededRandom(played++ * 7919 + (ulong)midi);
+                gain *= Expression(start) * (0.93 + 0.14 * hand.Next());
+                if (start > 0.02) start += (hand.Next() - 0.5) * 0.008; // до 4 мс: слышно живое исполнение, но не ошибка
+            }
             double f = 440 * Math.Pow(2, (midi - 69) / 12.0);
             if (timbre == Timbre.Nylon || timbre == Timbre.Steel || timbre == Timbre.Harp) { Pluck(data, timbre, start, length, f, gain, midi); return; }
             Shape s = ShapeOf(timbre);
-            float[] table = Table(timbre, f), dull = timbre == Timbre.Piano ? Table(Timbre.SoftPiano, f) : null;
+            bool blown = timbre == Timbre.Brass, bowed = timbre == Timbre.Strings, breath = timbre == Timbre.Flute;
+            float[] table = Table(timbre, f), dull = timbre == Timbre.Piano || blown ? Table(Timbre.SoftPiano, f) : null;
+            var air = new SeededRandom((ulong)midi * 101 + (ulong)(start * 1000));
+            double third = 0.67, own = air.Next() * 6.28, puff = 0, chest = Math.Min(1, 0.45 + gain * 4);
             int from = (int)(start * Rate), count = Math.Min(data.Length - from, (int)((length + s.Release) * Rate));
             double fall = Math.Exp(-s.Decay * (0.6 + f / 600) / Rate), level = gain, quick = 1, quickFall = Math.Exp(-5.0 / Rate);
             double phase = 0, second = 0.31, step = f * TableSize / Rate, held = length * Rate, release = s.Release * Rate, attack = Math.Min(s.Attack, length * 0.4) * Rate;
             for (int i = 0; i < count; i++)
             {
-                double bend = s.Vibrato > 0 && i > 0.15 * Rate ? 1 + s.Vibrato * Math.Sin(2 * Math.PI * 5.4 * i / Rate) : 1;
+                // Вибрато появляется не сразу и у каждой ноты начинается со своего места.
+                double bend = s.Vibrato > 0 && i > 0.12 * Rate ? 1 + s.Vibrato * Math.Min(1, (i - 0.12 * Rate) / (0.25 * Rate)) * Math.Sin(2 * Math.PI * 5.4 * i / Rate + own) : 1;
                 phase += step * bend * (1 + s.Detune);
                 while (phase >= TableSize) phase -= TableSize;
                 double v = Read(table, phase);
@@ -110,7 +124,15 @@ namespace SymphonyVR.Core
                     while (second >= TableSize) second -= TableSize;
                     v = (v + Read(table, second)) * 0.62;
                 }
-                if (dull != null) { v = v * quick + Read(dull, phase) * (1 - quick * 0.6); quick *= quickFall; } // верхние обертоны рояля гаснут первыми
+                if (bowed) // третий пульт играет чуть в стороне: слышна группа, а не один инструмент
+                {
+                    third += step * (1 + s.Detune * 1.9 * Math.Sin(own + 2 * Math.PI * 4.7 * i / Rate));
+                    while (third >= TableSize) third -= TableSize;
+                    v = (v + Read(table, third) * 0.62) * 0.8;
+                }
+                else if (breath) { puff += 0.3 * (air.Next() * 2 - 1 - puff); v += puff * (0.05 + 0.25 * Math.Exp(-i * 22.0 / Rate)); } // дыхание слышнее в начале
+                if (blown) { double open = chest * (1 - Math.Exp(-i * 26.0 / Rate)); v = Read(dull, phase) * (1 - open) + v * open; } // медь раскрывается: сначала глухо, затем ярко
+                else if (dull != null) { v = v * quick + Read(dull, phase) * (1 - quick * 0.6); quick *= quickFall; } // верхние обертоны рояля гаснут первыми
                 double end = i < held ? 1 : 1 - (i - held) / release;
                 data[from + i] += (float)(v * level * Math.Min(1, i / attack) * end * end);
                 level *= fall;
@@ -230,7 +252,7 @@ namespace SymphonyVR.Core
                     band.Play(voices[mood], at + s * step + 0.02, step * (2 + random.Next() * 2), note, 0.1 + random.Next() * 0.05);
                 }
             }
-            return SoundSynth.Normalize(band.Mix(0.55), 0.5f);
+            return SoundSynth.Master(band.Mix(0.55), -21);
         }
     }
 }

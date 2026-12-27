@@ -242,11 +242,11 @@ namespace SymphonyVR.Core
         }
     }
 
-    /// <summary>Свой концерт: до восьми номеров, у каждого композиция, сложность и площадка.</summary>
+    /// <summary>Свой концерт: до восьми номеров, у каждого композиция, инструмент, сложность и площадка.</summary>
     public sealed class ConcertPlan
     {
         public const int MaxItems = 8;
-        public sealed class Item { public string TrackId = "", Difficulty = "normal", Venue = "arena"; }
+        public sealed class Item { public string TrackId = "", Difficulty = "normal", Venue = "arena", Profile = Melodic.Kit; }
         public readonly List<Item> Items = new List<Item>();
 
         public static ConcertPlan Default()
@@ -265,7 +265,7 @@ namespace SymphonyVR.Core
             (Items[index], Items[to]) = (Items[to], Items[index]);
         }
 
-        public List<object> Write() => Items.Select(i => (object)new Dictionary<string, object> { ["trackId"] = i.TrackId, ["difficulty"] = i.Difficulty, ["venue"] = i.Venue }).ToList();
+        public List<object> Write() => Items.Select(i => (object)new Dictionary<string, object> { ["trackId"] = i.TrackId, ["difficulty"] = i.Difficulty, ["venue"] = i.Venue, ["instrument"] = i.Profile }).ToList();
 
         public static ConcertPlan Parse(List<object> items)
         {
@@ -273,8 +273,8 @@ namespace SymphonyVR.Core
             foreach (object item in items.Take(MaxItems))
             {
                 Dictionary<string, object> o = Json.Obj(item, "Номер концерта");
-                string difficulty = Json.Str(o, "difficulty"), venue = Json.Str(o, "venue");
-                plan.Items.Add(new Item { TrackId = Json.Str(o, "trackId"), Difficulty = MapTools.Difficulties.Contains(difficulty) ? difficulty : "normal", Venue = VenueTheme.IsVenue(venue) ? venue : "arena" });
+                string difficulty = Json.Str(o, "difficulty"), venue = Json.Str(o, "venue"), profile = Json.Str(o, "instrument", Melodic.Kit);
+                plan.Items.Add(new Item { TrackId = Json.Str(o, "trackId"), Difficulty = MapTools.Difficulties.Contains(difficulty) ? difficulty : "normal", Venue = VenueTheme.IsVenue(venue) ? venue : "arena", Profile = Melodic.Profiles.Contains(profile) ? profile : Melodic.Kit });
             }
             return plan;
         }

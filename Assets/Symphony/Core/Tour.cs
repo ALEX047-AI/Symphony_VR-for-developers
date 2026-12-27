@@ -12,17 +12,19 @@ namespace SymphonyVR.Core
         public string SongId { get; }
         public string Difficulty { get; }
         public string Venue { get; }
+        /// <summary>На чём играют: барабаны, маримба, колокольчики или литавры.</summary>
+        public string Profile { get; }
 
-        public TourStop(string id, int chapter, string songId, string difficulty, string venue)
+        public TourStop(string id, int chapter, string songId, string difficulty, string venue, string profile = Melodic.Kit)
         {
-            Id = id; Chapter = chapter; SongId = songId; Difficulty = difficulty; Venue = venue;
+            Id = id; Chapter = chapter; SongId = songId; Difficulty = difficulty; Venue = venue; Profile = profile;
         }
 
-        public Track CreateTrack(IEnumerable<DemoSong> songs) => Track.From(songs.First(s => s.Map.TrackId == SongId), Difficulty);
+        public Track CreateTrack(IEnumerable<DemoSong> songs) => Track.From(songs.First(s => s.Map.TrackId == SongId), Difficulty, Profile);
     }
 
     /// <summary>
-    /// Турне: двенадцать концертов в трёх главах. За концерт дают до трёх звёзд по точности. Следующий концерт
+    /// Турне: шестнадцать концертов в четырёх главах; в последней играют на маримбе, колокольчиках и литаврах. За концерт дают до трёх звёзд по точности. Следующий концерт
     /// открывает хотя бы одна звезда на предыдущем, новую главу — ещё и общее число звёзд.
     /// </summary>
     public static class Tour
@@ -30,7 +32,7 @@ namespace SymphonyVR.Core
         public const int MaxStars = 3, CoinsPerStar = 20;
         public static readonly double[] Accuracy = { 0.6, 0.78, 0.92 };
         /// <summary>Сколько звёзд нужно, чтобы открылась глава.</summary>
-        public static readonly int[] ChapterStars = { 0, 6, 14 };
+        public static readonly int[] ChapterStars = { 0, 6, 14, 20 };
 
         public static readonly IReadOnlyList<TourStop> Stops = new[]
         {
@@ -45,7 +47,11 @@ namespace SymphonyVR.Core
             new TourStop("philharmonic", 2, "turkish-march", "normal", "hall"),
             new TourStop("rock", 2, "granite-reef", "normal", "arena"),
             new TourStop("mountain", 2, "mountain-king", "hard", "park"),
-            new TourStop("final", 2, "no-brakes", "hard", "arena")
+            new TourStop("final", 2, "no-brakes", "hard", "arena"),
+            new TourStop("garden", 3, "canon", "easy", "park", Melodic.Marimba),
+            new TourStop("musicbox", 3, "fur-elise", "normal", "studio", Melodic.Bells),
+            new TourStop("symphonic", 3, "kalinka", "normal", "hall", Melodic.Timpani),
+            new TourStop("gala", 3, "can-can", "normal", "arena", Melodic.Marimba)
         };
 
         public static int Stars(SessionReport r) => r.Perfect + r.Good == 0 ? 0 : Accuracy.Count(a => r.Accuracy >= a);
@@ -67,7 +73,7 @@ namespace SymphonyVR.Core
         }
 
         /// <summary>Сколько из четырёх групп зрителей пришло: с каждой главой людей больше.</summary>
-        public static int Audience(TourStop stop) => 2 + stop.Chapter;
+        public static int Audience(TourStop stop) => Math.Min(4, 2 + stop.Chapter);
 
         public static Dictionary<string, int> Parse(Dictionary<string, object> o)
         {

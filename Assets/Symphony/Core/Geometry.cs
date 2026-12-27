@@ -256,6 +256,10 @@ namespace SymphonyVR.Core
         public Finish Finish;
         public Vec3 Position, Up = new Vec3(0, 1, 0);
         public Vec3 Tint = new Vec3(1, 1, 1);   // множитель цвета материала: одежда, волосы, кожа
+        /// <summary>К какой части живой фигуры относится деталь; у предметов Kind = None.</summary>
+        public Life Life;
+        /// <summary>Есть у первой детали руки, которая играет.</summary>
+        public Gesture Gesture;
 
         /// <summary>Переводит точку сетки в мир: ось Y сетки совмещается с Up.</summary>
         public Vec3 ToWorld(Vec3 p, bool direction = false)

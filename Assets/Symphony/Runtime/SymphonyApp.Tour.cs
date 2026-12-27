@@ -31,7 +31,7 @@ namespace SymphonyVR.Runtime
         }
 
         private void ShowStopCard(TourStop stop) =>
-            Screen.ShowPicture(Cover(songs.First(s => s.Map.TrackId == stop.SongId).Map), Text.Format("tour.hint", Text["tour.chapter." + stop.Chapter], TitleOf(stop.SongId), Text["venue." + stop.Venue]));
+            Screen.ShowPicture(Cover(songs.First(s => s.Map.TrackId == stop.SongId).Map), Text.Format("tour.hint", Text["tour.chapter." + stop.Chapter], TitleOf(stop.SongId) + (Melodic.IsMelodic(stop.Profile) ? ", " + Text["profile." + stop.Profile].ToLowerInvariant() : ""), Text["venue." + stop.Venue]));
 
         private void OpenStop(int index)
         {
@@ -48,7 +48,7 @@ namespace SymphonyVR.Runtime
             Track track = stop.CreateTrack(songs);
             Audio.Request(track);
             ShowVenue(stop.Venue, Tour.Audience(stop));
-            string body = Text.Format("tour.body", Text["tour.chapter." + stop.Chapter], track.Map.Title, Text["difficulty." + stop.Difficulty], Text["venue." + stop.Venue],
+            string body = Text.Format("tour.body", Text["tour.chapter." + stop.Chapter], track.Map.Title, Text["difficulty." + stop.Difficulty] + ", " + Text["profile." + stop.Profile].ToLowerInvariant(), Text["venue." + stop.Venue],
                 Stars(Tour.StarsAt(Profile.Tour, stop)), Tour.Accuracy[0] * 100, Tour.Accuracy[1] * 100, Tour.Accuracy[2] * 100);
             Screen.ShowMenu(title, body, new List<MenuItem>
             {

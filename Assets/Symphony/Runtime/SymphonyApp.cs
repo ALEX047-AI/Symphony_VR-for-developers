@@ -59,10 +59,16 @@ namespace SymphonyVR.Runtime
 
         private void Awake()
         {
+            #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            // Игре со звуком по расписанию важно вовремя получать процессор, когда рядом работают другие программы.
+            try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.AboveNormal; }
+            catch (Exception) { } // без прав на это игра работает как раньше
+            #endif
             players = new PlayerStore(DataFolder);
             OpenProfile();
             LoadLanguage();
             songs = DemoSong.CreateAll();
+            NameSongs();
             Library = new UserLibrary(Path.Combine(DataFolder, "Songs"));
             Themes = new VenueThemes(Path.Combine(DataFolder, "Venues"));
             ReloadLibrary();
@@ -128,7 +134,18 @@ namespace SymphonyVR.Runtime
             return child.AddComponent<T>();
         }
 
-        private void LoadLanguage() => Text = new Localizer(Resources.Load<TextAsset>("Localization/" + (Profile.Language == "en" ? "en" : "ru")).text);
+        private void LoadLanguage()
+        {
+            Text = new Localizer(Resources.Load<TextAsset>("Localization/" + (Profile.Language == "en" ? "en" : "ru")).text);
+            NameSongs();
+        }
+
+        private void NameSongs()
+        {
+            Names.English = Profile.Language == "en";
+            foreach (DemoSong s in songs ?? Array.Empty<DemoSong>()) Names.Apply(s.Map, s.Map.TrackId, Names.English);
+            foreach (Track t in library) if (t.Demo != null) Names.Apply(t.Map, t.Demo.Map.TrackId, Names.English);
+        }
 
         private void ApplySettings()
         {
@@ -228,7 +245,7 @@ namespace SymphonyVR.Runtime
         {
             if (Hands.HeadsetActive || (mode == Mode.Playing && Listening && !current.ShowNotes)) return;
             Quaternion target = Recorder.Open && !Recorder.Performing ? Quaternion.Euler(17, 0, 0) : Surveying ? Quaternion.Euler(1, 10, 0) : Quaternion.Euler(viewAngle.x, viewAngle.y + (Screen.MenuVisible ? -17 : 0), 0); // над пультом студии видно окно аппаратной
-            View.transform.rotation = Quaternion.Slerp(View.transform.rotation, target, 1 - Mathf.Exp(-6 * Time.unscaledDeltaTime));
+            View.transform.rotation = Quaternion.Slerp(View.transform.rotation, target, 1 - Mathf.Exp(-6 * Time.deltaTime));
         }
 
         // При правке своей площадки камера показывает правую половину сцены целиком: предметы стоят по обе стороны одинаково.
@@ -257,6 +274,7 @@ namespace SymphonyVR.Runtime
             Beatmap map = current.Track.Map;
             double shown = time - (Profile.LatencyMs - Profile.VisualOffsetMs) / 1000 - map.TimingOffset, beat = tempo.TimeToBeat(shown);
             Stage.ShowNotes(calls == null ? session.Engine : null, shown);
+            Stage.Cheer = (float)CrowdMood.Of(session.Engine.Combo);
             Stage.ShowBeat(Math.Max(0, beat), map.BeatsPerBar, time >= 0);
             Screen.ShowProgress((float)(time / map.Duration));
             // Отсчёт долей до начала музыки, а если вступление пустое — до первой ноты.

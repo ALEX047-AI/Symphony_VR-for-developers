@@ -86,7 +86,7 @@ namespace SymphonyVR.Core
             for (int i = 0; i < data.Length; i++) result[i] = data[i] * 0.8f;
             var sounds = new HitSounds(Map.InstrumentProfile);
             foreach (BeatmapNote n in Map.Notes) Mix(result, sounds.For(n), n.Time + Map.TimingOffset, 0.2 + 0.4 * n.Velocity);
-            return SoundSynth.Normalize(result, 0.85f);
+            return SoundSynth.Master(result);
         }, Demo);
 
         internal static void Mix(float[] data, float[] sound, double time, double gain)

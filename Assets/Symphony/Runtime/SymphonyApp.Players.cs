@@ -139,6 +139,7 @@ namespace SymphonyVR.Runtime
             session.Update(time);
             Stage.MoveRival(watchedMotion, time);
             Stage.ShowNotes(session.Engine, shown);
+            Stage.Cheer = (float)CrowdMood.Of(session.Engine.Combo);
             Stage.ShowBeat(beat, map.BeatsPerBar, time >= 0 && time < map.Duration);
             Screen.ShowProgress((float)Math.Min(1, Math.Max(0, time / map.Duration)));
             RhythmEngine e = session.Engine;
@@ -160,7 +161,7 @@ namespace SymphonyVR.Runtime
             (Vec3 at, Vec3 look) = ReplayCamera.At(cut, Profile.ReducedEffects ? 0 : beat);
             Vector3 place = at.ToUnity(), target = look.ToUnity();
             // Смена ракурса — монтажная склейка, внутри ракурса камера плывёт плавно.
-            float smooth = cut == shownCut ? 1 - Mathf.Exp(-4 * Time.unscaledDeltaTime) : 1;
+            float smooth = cut == shownCut ? 1 - Mathf.Exp(-4 * Time.deltaTime) : 1;
             shownCut = cut;
             View.transform.position = Vector3.Lerp(View.transform.position, place, smooth);
             View.transform.rotation = Quaternion.Slerp(View.transform.rotation, Quaternion.LookRotation(target - View.transform.position), smooth);

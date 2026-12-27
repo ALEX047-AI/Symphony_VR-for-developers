@@ -79,7 +79,7 @@ namespace SymphonyVR.Core
                 }
             }
 
-            string title = Title(random);
+            string title = Names.Compose(random);
             return DemoSong.Build(IdOf(style, number), title, orchestra ? "easy" : "normal", bpm, beats, null, chords, minor, kind == 0 ? Any(1, 2, 2, 4) : 1, bars, patterns, style,
                 Backings[kind], tonic, melody.ToArray());
         }
@@ -156,13 +156,6 @@ namespace SymphonyVR.Core
                 }
             }
             return theme;
-        }
-
-        private static string Title(SeededRandom random)
-        {
-            string[] first = { "Дальний", "Стеклянный", "Тихий", "Полярный", "Медный", "Быстрый", "Лунный", "Янтарный", "Последний", "Воздушный", "Северный", "Синий" };
-            string[] second = { "экспресс", "маяк", "квартал", "сигнал", "прилив", "мост", "горизонт", "двор", "рассвет", "берег", "вокзал", "ветер" };
-            return first[(int)(random.Next() * first.Length)] + " " + second[(int)(random.Next() * second.Length)];
         }
     }
 

@@ -12,6 +12,7 @@ namespace SymphonyVR.Runtime
         private const float Approach = (float)StageModel.LaneLength / MetersPerSecond; // с от появления ноты до барабана
         private const int PoolSize = 64;
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor"), Emission = Shader.PropertyToID("_EmissionColor");
+        private static readonly int CrowdMotion = Shader.PropertyToID("_StageCrowd");
         private static readonly int GlowColor = Shader.PropertyToID("_Color"), Value = Shader.PropertyToID("_Value"), Scroll = Shader.PropertyToID("_Scroll");
 
         private static readonly Dictionary<string, Color> Classic = new Dictionary<string, Color>
@@ -55,12 +56,16 @@ namespace SymphonyVR.Runtime
         /// <summary>Палочка на компьютере: бьёт по барабану в момент удара и возвращается в исходное положение.</summary>
         private sealed class StickView { public Transform Root; public Vector3 Rest, Tip, From; public PadView Target; public float Since = 9; }
 
+        /// <summary>Рука музыканта из двух костей: кисть идёт по жесту, локоть вычисляется, смычок остаётся в руке.</summary>
+        private sealed class LiveArm { public Transform Upper, Fore, Tool; public Gesture Gesture; public Vector3 Pivot; }
+
         private readonly Dictionary<string, PadView> padViews = new Dictionary<string, PadView>();
         private readonly Dictionary<string, Mesh> noteMeshes = new Dictionary<string, Mesh>();
         private readonly List<NoteView> pool = new List<NoteView>();
         private readonly StickView[] sticks = new StickView[2];
         private readonly List<Transform> crowd = new List<Transform>();
-        private readonly List<(Transform Body, Transform Arm, Vector3 Place, bool Dances)> musicians = new List<(Transform, Transform, Vector3, bool)>();
+        private readonly List<(Transform Body, Vector3 Place, bool Dances)> musicians = new List<(Transform, Vector3, bool)>();
+        private readonly List<LiveArm> arms = new List<LiveArm>();
         private GameObject conductorRoot;
         private readonly List<GameObject> leftSide = new List<GameObject>(); // уступают место сопернику
         private readonly List<(Transform Root, Quaternion Base, Material Light, bool Moving)> beams = new List<(Transform, Quaternion, Material, bool)>();
@@ -69,7 +74,7 @@ namespace SymphonyVR.Runtime
         private Mesh quad;
         private MaterialPropertyBlock block;
         private GameObject kitRoot, venueRoot, peopleRoot;
-        private Transform leftArm, rightArm, viewer;
+        private Transform viewer;
         private string venueId, baseVenue = "arena", band = "duo";
         private VenueTheme theme;
         private string lightStyle = "wave";
@@ -94,6 +99,9 @@ namespace SymphonyVR.Runtime
         public bool ReducedEffects { get; set; }
         /// <summary>Не уменьшать картинку: нужно для снимков.</summary>
         public bool KeepSharp { get; set; }
+        /// <summary>Восторг зала 0..1: растёт с серией попаданий.</summary>
+        public float Cheer { get; set; }
+        private float cheer;
         public double PictureScale => scaler.Scale;
         public string VenueId => venueId;
         /// <summary>Готовая площадка, на которой построена своя.</summary>
@@ -145,7 +153,11 @@ namespace SymphonyVR.Runtime
             if (worn != band) { band = worn; if (venueId != null && peopleRoot != null) BuildPeople(baseVenue); }
             ShowVenue(profile.Venue, profile.LowDetail);
             foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
-                if (light.type == LightType.Directional) light.shadows = profile.LowQuality ? LightShadows.None : LightShadows.Soft;
+                if (light.type == LightType.Directional)
+                {
+                    light.shadows = profile.LowQuality ? LightShadows.None : LightShadows.Soft;
+                    light.shadowStrength = 0.84f; // в тени остаётся видно форму
+                }
             if (kitRoot != null) Discard(kitRoot);
             padViews.Clear();
             Pads = StageModel.Pads(Instrument, profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0), profile.KitDistance, profile.KitScale, shells.Size);
@@ -315,15 +327,13 @@ namespace SymphonyVR.Runtime
             energy = Mathf.MoveTowards(energy, playing ? 1 : 0.25f, Time.deltaTime);
             shownBeat = (beat, beatsPerBar);
             float amount = ReducedEffects ? 0.3f : 1, jump = (baseVenue == "hall" ? 0.12f : 1) * crowdMotion;
-            for (int g = 0; g < crowd.Count; g++)
-            {
-                float phase = (float)((beat + g * 0.12) % 2) * Mathf.PI;
-                crowd[g].localPosition = new Vector3(Mathf.Sin(phase) * 0.03f * crowdMotion, Mathf.Abs(Mathf.Sin(phase)) * 0.09f * jump, 0) * (energy * amount);
-            }
+            // После концерта зал аплодирует, пока летит конфетти.
+            cheer = Mathf.MoveTowards(cheer, Time.time - celebrateAt < Confetti.Duration ? 1 : playing ? Cheer : 0, Time.deltaTime * 0.8f);
+            Shader.SetGlobalVector(CrowdMotion, new Vector4(crowdMotion * amount, jump * amount, cheer, amount));
             for (int m = 0; m < musicians.Count; m++)
             {
-                // Тело качается по такту вокруг ступней, рука играет восьмыми.
-                float sway = Mathf.Sin((float)(beat % 4) * Mathf.PI / 2 + m) * energy * amount, stroke = Mathf.Abs(Mathf.Cos((float)(beat % 1) * Mathf.PI * 2)) * energy;
+                // Тело качается по такту вокруг ступней.
+                float sway = Mathf.Sin((float)(beat % 4) * Mathf.PI / 2 + m) * energy * amount;
                 musicians[m].Body.localRotation = Quaternion.Euler(0, sway * 2, sway * 1.2f);
                 if (musicians[m].Dances)
                 {
@@ -332,16 +342,8 @@ namespace SymphonyVR.Runtime
                     musicians[m].Body.localPosition = musicians[m].Place + new Vector3(sway * 0.12f, hop * 0.07f * energy * amount, 0);
                     musicians[m].Body.localRotation = Quaternion.Euler(0, turn * 40 * energy * amount, sway * 5);
                 }
-                musicians[m].Arm.localRotation = Quaternion.Euler(-stroke * 7, 0, 0);
             }
-            if (rightArm != null)
-            {
-                // Рисунок дирижёра: сильная доля вниз, остальные — в стороны и вверх.
-                double place = beat % beatsPerBar;
-                float down = Mathf.Pow(1 - (float)(place % 1), 2), side = place < 1 ? 0 : (int)place % 2 == 1 ? -1 : 1;
-                rightArm.localRotation = Quaternion.Euler((-25 + 45 * down * (place < 1 ? 1 : 0.6f)) * energy, side * 22 * energy, 0);
-                leftArm.localRotation = Quaternion.Euler((-15 + 25 * down) * energy, 0, 0);
-            }
+            foreach (LiveArm arm in arms) MoveArm(arm, beat, beatsPerBar);
             float hit = playing ? (float)LightShow.FlashAt(beat, bpm) * amount * Mathf.Min(1, lightPower) * (lightStyle == "calm" ? 0.3f : 1) : 0;
             for (int i = 0; i < beams.Count; i++)
             {
@@ -398,7 +400,7 @@ namespace SymphonyVR.Runtime
             if (peopleRoot != null) Discard(peopleRoot);
             crowd.Clear();
             musicians.Clear();
-            leftArm = rightArm = null;
+            arms.Clear();
             peopleRoot = Child("People", transform);
             foreach (List<ModelPart> group in StageModel.Crowd(id))
             {
@@ -411,9 +413,7 @@ namespace SymphonyVR.Runtime
             if (id == StageModel.RecordRoom) { foreach (List<ModelPart> person in StageModel.StudioCrew()) AddMusician(person); return; }
             List<ModelPart> conductor = StageModel.Conductor();
             conductorRoot = Child("Conductor", peopleRoot.transform);
-            BuildGroup(conductor.Where(p => !p.Name.StartsWith("arm")), conductorRoot.transform, Vector3.zero);
-            leftArm = Arm(conductor, "arm-left", conductorRoot);
-            rightArm = Arm(conductor, "arm-right", conductorRoot);
+            BuildFigure(conductor, conductorRoot.transform, Vector3.zero);
             leftSide.Add(conductorRoot);
             foreach (List<ModelPart> musician in StageModel.Ensemble(band)) AddMusician(musician);
             foreach (GameObject person in leftSide) person.SetActive(rivalRoot == null);
@@ -424,8 +424,8 @@ namespace SymphonyVR.Runtime
             GameObject root = Child("Musician", peopleRoot.transform);
             Vector3 feet = musician[0].Position.ToUnity();
             root.transform.position = feet;
-            BuildGroup(musician.Where(p => !p.Name.StartsWith("arm-move")), root.transform, feet);
-            musicians.Add((root.transform, Arm(musician, "arm-move", root), feet, musician[0].Name == "dancer"));
+            BuildFigure(musician, root.transform, feet);
+            musicians.Add((root.transform, feet, musician[0].Name == "dancer"));
             if (feet.x < -1.5f) leftSide.Add(root);
         }
 
@@ -488,13 +488,39 @@ namespace SymphonyVR.Runtime
             CreateRenderer("Lights", mesh, look.Glow(2, Color.white * 0.9f), venueRoot.transform);
         }
 
-        private Transform Arm(List<ModelPart> figure, string label, GameObject parent)
+        /// <summary>Тело фигуры одной сеткой на материал и отдельно руки, у которых есть жест.</summary>
+        private void BuildFigure(List<ModelPart> figure, Transform root, Vector3 pivot)
         {
-            List<ModelPart> parts = figure.Where(p => p.Name.StartsWith(label)).ToList();
-            GameObject root = Child(label, parent.transform);
-            root.transform.position = parts[0].Position.ToUnity();
-            BuildGroup(parts, root.transform, parts[0].Position.ToUnity());
-            return root.transform;
+            var rest = new List<ModelPart>(figure);
+            foreach (ModelPart upper in figure.Where(p => p.Gesture != null))
+            {
+                // Первые три детали руки — плечо, предплечье и кисть, остальное она держит.
+                List<ModelPart> parts = figure.Where(p => p.Name == upper.Name || p.Name.StartsWith(upper.Name + "-")).ToList();
+                rest.RemoveAll(parts.Contains);
+                Gesture g = upper.Gesture;
+                var arm = new LiveArm { Gesture = g, Pivot = pivot, Upper = Child(upper.Name, root).transform, Fore = Child(upper.Name + " fore", root).transform };
+                BuildGroup(parts.Take(1), arm.Upper, g.Shoulder.ToUnity());
+                BuildGroup(parts.Skip(1).Take(2), arm.Fore, g.Elbow.ToUnity());
+                if (parts.Count > 3)
+                {
+                    arm.Tool = Child(upper.Name + " tool", root).transform;
+                    BuildGroup(parts.Skip(3), arm.Tool, g.Hand.ToUnity());
+                }
+                arms.Add(arm);
+                MoveArm(arm, 0, 4);
+            }
+            BuildGroup(rest, root, pivot);
+        }
+
+        private void MoveArm(LiveArm arm, double beat, int beatsPerBar)
+        {
+            Gesture g = arm.Gesture;
+            (Vec3 elbow, Vec3 hand) = g.At(beat, beatsPerBar, energy * (ReducedEffects ? 0.6 : 1));
+            arm.Upper.localPosition = g.Shoulder.ToUnity() - arm.Pivot;
+            arm.Upper.localRotation = Quaternion.FromToRotation((g.Elbow - g.Shoulder).ToUnity(), (elbow - g.Shoulder).ToUnity());
+            arm.Fore.localPosition = elbow.ToUnity() - arm.Pivot;
+            arm.Fore.localRotation = Quaternion.FromToRotation((g.Hand - g.Elbow).ToUnity(), (hand - elbow).ToUnity());
+            if (arm.Tool != null) arm.Tool.localPosition = hand.ToUnity() - arm.Pivot;
         }
 
         // Сетки созданы кодом, поэтому вместе с объектом их нужно удалить явно. Общий квадрат остаётся.

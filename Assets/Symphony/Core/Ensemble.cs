@@ -103,6 +103,7 @@ namespace SymphonyVR.Core
             Vec3 strings = chin + along.Normalized() * 0.2 + face.Normalized() * 0.06, hand = body.At(-0.13, 0.79, 0.24);
             AddReach(parts, "arm-move", body, -1, hand, look);
             Vec3 bow = (strings - hand).Normalized();
+            Play(parts, "arm-move", "bow", bow * -0.11, new Vec3(0, 0.012, 0));
             parts.Add(Tube("arm-move-bow", Finish.Wood, hand - bow * 0.04, hand + bow * 0.6, 0.0065, 0.0045, 8, new Vec3(0.8, 0.4, 0.2)));
             parts.Add(Tube("arm-move-hair", Finish.Skin, hand + new Vec3(0, -0.018, 0), hand + bow * 0.59 + new Vec3(0, -0.012, 0), 0.0035, 0.0035, 6));
             return parts;
@@ -122,6 +123,7 @@ namespace SymphonyVR.Core
             Vec3 strings = foot + along.Normalized() * 0.4 + face.Normalized() * 0.11, hand = body.At(-0.2, 0.38, 0.3);
             AddReach(parts, "arm-move", upper, -1, hand, look);
             Vec3 bow = (strings - hand).Normalized();
+            Play(parts, "arm-move", "bow", bow * -0.1, new Vec3(0, 0.015, 0));
             parts.Add(Tube("arm-move-bow", Finish.Wood, hand - bow * 0.04, hand + bow * 0.66, 0.008, 0.006, 8, new Vec3(0.8, 0.4, 0.2)));
             return parts;
         }
@@ -176,6 +178,7 @@ namespace SymphonyVR.Core
             AddReach(parts, "arm-hold", body, 1, mouth + forward * 0.12 + left * 0.5, look);
             Vec3 grip = mouth + forward * 0.36 + down * 0.05;
             AddReach(parts, "arm-move", body, -1, grip, look);
+            Play(parts, "arm-move", "slide", forward * 0.13);
             foreach (double y in new[] { 0, 0.09 }) Pipe("arm-move-slide", mouth + forward * 0.3 + down * y, mouth + forward * 0.8 + down * y, 0.009, 0.009, Finish.Metal);
             Pipe("arm-move-slide", mouth + forward * 0.8, mouth + forward * 0.8 + down * 0.09, 0.009, 0.009, Finish.Metal);
             return parts;
@@ -197,7 +200,8 @@ namespace SymphonyVR.Core
             parts.Add(Tube("balalaika-head", Finish.Wood, hip + neck * 0.52 + front * 0.01, hip + neck * 0.62, 0.02, 0.026, 10, wood));
             for (int i = -1; i <= 1; i++) parts.Add(Tube("balalaika-string", Finish.Metal, hip + neck * -0.1 + across * (i * 0.009) + front * 0.034, hip + neck * 0.54 + across * (i * 0.006) + front * 0.03, 0.0014, 0.0014, 5));
             AddReach(parts, "arm-neck", body, 1, hip + neck * 0.42 + new Vec3(0, -0.02, 0), look);
-            AddReach(parts, "arm-move", body, -1, hip + neck * 0.05 + front * 0.06 + new Vec3(0, 0.03, 0), look);
+            AddReach(parts, "arm-move", body, -1, hip + neck * 0.05 + front * 0.06 + new Vec3(0, 0.02, 0), look);
+            Play(parts, "arm-move", "strum", new Vec3(0, 0.04, 0));
             return parts;
         }
 
@@ -228,6 +232,7 @@ namespace SymphonyVR.Core
             parts.Add(Part("dancer-belt", Finish.Gold, body.At(0, 0.545, 0), MeshData.Smooth(new[,] { { h * 0.074, -0.018 }, { h * 0.092, -0.016 }, { h * 0.092, 0.016 }, { h * 0.074, 0.018 } }, 28).Scaled(1, 1, 0.68).Turned(body.Turn)));
             AddArm(parts, "arm-up", body.At(0.098, 0.785, 0), body.At(0.17, 0.89, 0.02), body.At(0.13, 1.05, 0.04), h, look, 14);
             AddArm(parts, "arm-move", body.At(-0.098, 0.785, 0), body.At(-0.2, 0.74, 0.03), body.At(-0.31, 0.81, 0.06), h, look, 14);
+            Play(parts, "arm-move", "wave", new Vec3(0, 0.16, 0), body.At(0.03, 0, 0.06) - body.At(0, 0, 0));
             return parts;
         }
     }

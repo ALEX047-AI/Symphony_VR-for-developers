@@ -63,6 +63,13 @@ namespace SymphonyVR.Runtime
             app.Stage.KeepSharp = args.Contains("-photo");
             int at = Array.IndexOf(args, "-part");
             part = at >= 0 && at + 1 < args.Length ? args[at + 1] : "song";
+            if (part == "film")
+            {
+                if (args.Contains("-english")) app.Settle(p => p.Language = "en");
+                yield return app.Film(args[Array.IndexOf(args, "-film") + 1], SymphonyApp.SmokeFolder);
+                Finish();
+                yield break;
+            }
             if (part == "modes") { yield return Modes(); Finish(); yield break; }
             if (part == "shop") { yield return Store(); Finish(); yield break; }
             if (part == "record") { yield return Record(); Finish(); yield break; }
@@ -826,6 +833,19 @@ namespace SymphonyVR.Runtime
             yield return WaitFor(() => app.IsPlaying, 20);
             yield return new WaitForSecondsRealtime(7);
             yield return Shot("38-tour-play");
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+            // Последняя глава: концерт на маримбе.
+            foreach (TourStop stop in Tour.Stops.Where(s => s.Chapter < 3)) app.Profile.Tour[stop.Id] = 2;
+            app.ShowMain();
+            yield return Choose("menu.tour");
+            yield return Choose("tour.garden");
+            yield return Tap(Key.Enter);
+            yield return WaitFor(() => app.IsPlaying, 20);
+            int before = app.Audio.DrumEvents;
+            yield return Play(false, 12);
+            Check(app.CurrentMap.InstrumentProfile == Melodic.Marimba && app.Audio.DrumEvents - before >= 6, "Концерт на маримбе не звучит.");
+            yield return Shot("39-tour-marimba");
             yield return Tap(Key.Escape);
             yield return Choose("pause.exit");
         }

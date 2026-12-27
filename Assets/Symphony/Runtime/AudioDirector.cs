@@ -12,9 +12,10 @@ namespace SymphonyVR.Runtime
     {
         private const int Voices = 16;
         private const double ResumeDelay = 0.25;
-        private const int CachedClips = 8;   // минута звука в памяти занимает около 10 МБ
+        private const int CachedClips = 5;   // минута звука в памяти занимает около 20 МБ
         private readonly SmoothedAudioTime time = new SmoothedAudioTime();
-        private readonly Dictionary<string, AudioClip> drums = new Dictionary<string, AudioClip>();
+        private const double SoftHit = 0.62; // слабее этого звучит мягкий удар
+        private readonly Dictionary<string, (AudioClip Hard, AudioClip Soft)> drums = new Dictionary<string, (AudioClip, AudioClip)>();
         private readonly Dictionary<string, AudioClip> songs = new Dictionary<string, AudioClip>();
         private readonly Dictionary<string, Task<float[]>> rendering = new Dictionary<string, Task<float[]>>();
         private AudioSource music;
@@ -65,18 +66,18 @@ namespace SymphonyVR.Runtime
             time.Update(AudioSettings.dspTime, Time.realtimeSinceStartupAsDouble);
         }
 
-        private readonly Dictionary<string, AudioClip> gearClips = new Dictionary<string, AudioClip>();
+        private readonly Dictionary<string, (AudioClip Hard, AudioClip Soft)> gearClips = new Dictionary<string, (AudioClip, AudioClip)>();
 
         /// <summary>Звук выбранной установки. Уже созданные звуки хранятся: примерка в магазине не ждёт синтеза.</summary>
         public void SetGear(Gear shells, Gear cymbals)
         {
-            foreach (string id in InstrumentIds.All)
-            {
-                Gear gear = InstrumentIds.IsCymbal(id) ? cymbals : shells;
-                string key = gear.Kind + "/" + gear.Id + "/" + id;
-                if (!gearClips.TryGetValue(key, out AudioClip clip)) gearClips[key] = clip = CreateClip(id, SoundSynth.Drum(id, gear));
-                drums[id] = clip;
-            }
+            Gear Of(string id) => InstrumentIds.IsCymbal(id) ? cymbals : shells;
+            string Key(string id) => Of(id).Kind + "/" + Of(id).Id + "/" + id;
+            string[] missing = InstrumentIds.All.Where(id => !gearClips.ContainsKey(Key(id))).ToArray();
+            var sounds = new float[missing.Length * 2][];
+            Parallel.For(0, sounds.Length, i => sounds[i] = SoundSynth.Drum(missing[i / 2], Of(missing[i / 2]), i % 2 == 0 ? 1 : 0.25));
+            for (int i = 0; i < missing.Length; i++) gearClips[Key(missing[i])] = (CreateClip(missing[i], sounds[i * 2]), CreateClip(missing[i] + " soft", sounds[i * 2 + 1]));
+            foreach (string id in InstrumentIds.All) drums[id] = gearClips[Key(id)];
         }
 
         /// <summary>Акустика площадки: арена гулкая, зал тёплый, студия почти сухая.</summary>
@@ -126,7 +127,15 @@ namespace SymphonyVR.Runtime
         }
 
         /// <summary>Вызывается первым в кадре, до обработки ввода.</summary>
-        public void Tick() => time.Update(AudioSettings.dspTime, Time.realtimeSinceStartupAsDouble);
+        public void Tick()
+        {
+            if (Film) time.Update(FilmTime, FilmTime);
+            else time.Update(AudioSettings.dspTime, Time.realtimeSinceStartupAsDouble);
+        }
+
+        /// <summary>Съёмка ролика: время идёт по кадрам, а не по звуковой карте.</summary>
+        public bool Film { get; set; }
+        public double FilmTime => Time.timeAsDouble;
 
         /// <summary>Позиция композиции для метки системных часов события ввода.</summary>
         public double SongTimeAt(double realTime) => Clock.PositionAt(time.At(realTime));
@@ -134,7 +143,7 @@ namespace SymphonyVR.Runtime
         /// <summary>Начинает подготовку звука в фоне: синтез и чтение файла не останавливают кадр.</summary>
         public void Request(Track track)
         {
-            if (!songs.ContainsKey(track.AudioId) && !rendering.ContainsKey(track.AudioId)) rendering[track.AudioId] = Task.Run(track.Render);
+            if (!songs.ContainsKey(track.AudioId) && !rendering.ContainsKey(track.AudioId)) rendering[track.AudioId] = Task.Run(() => Stereo(track.Render()));
         }
 
         /// <summary>Ждёт готовности звука. В done приходит null или текст ошибки.</summary>
@@ -152,8 +161,8 @@ namespace SymphonyVR.Runtime
         {
             if (!songs.TryGetValue(id, out AudioClip clip))
             {
-                if (rendering.TryGetValue(id, out Task<float[]> task)) { rendering.Remove(id); clip = CreateClip(id, task.GetAwaiter().GetResult()); }
-                else clip = CreateClip(id, render());
+                if (rendering.TryGetValue(id, out Task<float[]> task)) { rendering.Remove(id); clip = CreateClip(id, task.GetAwaiter().GetResult(), Sides); }
+                else clip = CreateClip(id, Stereo(render()), Sides);
                 foreach (string old in songs.Keys.Where(k => songs[k] != music.clip).Take(System.Math.Max(0, songs.Count + 1 - CachedClips)).ToList())
                 {
                     Destroy(songs[old]);
@@ -199,9 +208,13 @@ namespace SymphonyVR.Runtime
         /// <summary>Отсчёты подготовленной музыки: волна в редакторе карт.</summary>
         public float[] ReadMusic()
         {
-            var data = new float[music.clip.samples];
+            int sides = music.clip.channels;
+            var data = new float[music.clip.samples * sides];
             music.clip.GetData(data, 0);
-            return data;
+            if (sides == 1) return data;
+            var mono = new float[music.clip.samples];
+            for (int i = 0; i < mono.Length; i++) mono[i] = (data[i * 2] + data[i * 2 + 1]) * 0.5f;
+            return mono;
         }
 
         public void StartSong(double leadIn)
@@ -237,8 +250,9 @@ namespace SymphonyVR.Runtime
 
         public void PlayDrum(string instrument, Vector3 position, double velocity, float gain = 1)
         {
-            if (!drums.TryGetValue(instrument, out AudioClip clip)) return;
-            Play(clip, position, DrumVolume * gain * Mathf.Lerp(0.35f, 1f, (float)velocity));
+            if (!drums.TryGetValue(instrument, out (AudioClip Hard, AudioClip Soft) clip)) return;
+            // Высота соседних ударов чуть различается: дробь не звучит как одна повторённая запись.
+            Play(velocity < SoftHit ? clip.Soft : clip.Hard, position, DrumVolume * gain * Mathf.Lerp(0.35f, 1f, (float)velocity), 1 + (DrumEvents * 5 % 7 - 3) * 0.004f);
         }
 
         /// <summary>Удар по настроенному бруску или литавре.</summary>
@@ -261,13 +275,14 @@ namespace SymphonyVR.Runtime
             for (int i = 0; i < missing.Count; i++) tones[profile + "/" + missing[i]] = CreateClip("tuned", task.Result[i]);
         }
 
-        private void Play(AudioClip clip, Vector3 position, float volume)
+        private void Play(AudioClip clip, Vector3 position, float volume, float pitch = 1)
         {
             AudioSource voice = voices[nextVoice];
             nextVoice = (nextVoice + 1) % Voices; // при перегрузке вытесняется самый старый звук
             voice.transform.position = position;
             voice.clip = clip;
             voice.volume = volume;
+            voice.pitch = pitch;
             voice.Play();
             DrumEvents++;
         }
@@ -298,9 +313,13 @@ namespace SymphonyVR.Runtime
             return source;
         }
 
-        private static AudioClip CreateClip(string label, float[] data)
+        // На шлеме музыка остаётся одноканальной: памяти там меньше.
+        private static readonly int Sides = Application.isMobilePlatform ? 1 : 2;
+        private static float[] Stereo(float[] mono) => Sides == 1 ? mono : SoundSynth.Widen(mono);
+
+        private static AudioClip CreateClip(string label, float[] data, int channels = 1)
         {
-            AudioClip clip = AudioClip.Create(label, data.Length, 1, SoundSynth.SampleRate, false);
+            AudioClip clip = AudioClip.Create(label, data.Length / channels, channels, SoundSynth.SampleRate, false);
             clip.SetData(data, 0);
             return clip;
         }

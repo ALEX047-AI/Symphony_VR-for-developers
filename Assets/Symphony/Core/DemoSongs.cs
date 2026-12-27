@@ -191,12 +191,19 @@ namespace SymphonyVR.Core
         {
             var band = new Band((int)Math.Ceiling(Map.Duration * SoundSynth.SampleRate));
             TempoMap tempo = Map.CreateTempoMap();
+            // Музыканты дышат фразами по восемь тактов: к середине громче, к концу тише. Сильная доля чуть заметнее.
+            double phrase = Map.BeatsPerBar * 8;
+            band.Expression = at =>
+            {
+                double beat = tempo.TimeToBeat(at), place = beat / phrase - Math.Floor(beat / phrase), strong = Math.Abs(beat / Map.BeatsPerBar - Math.Round(beat / Map.BeatsPerBar));
+                return 0.86 + 0.22 * Math.Sin(Math.PI * place) + (strong < 0.02 ? 0.06 : 0);
+            };
             foreach (MelodyNote m in lead)
                 band.Play(m.Voice, tempo.BeatToTime(m.Beat), tempo.BeatToTime(m.Beat + m.Length) - tempo.BeatToTime(m.Beat), m.Note, m.Voice == Timbre.Flute || m.Voice == Timbre.Bell ? 0.24 : m.Voice == Timbre.Steel || m.Voice == Timbre.Nylon ? 0.26 : 0.2);
             for (int i = 0; i < chords.Count; i++) RenderChord(band, tempo, chords[i], i, tuned);
             RenderEnsemble(band, tempo, ensemble);
             double room = style == BackingStyle.Orchestra ? 0.6 : style == BackingStyle.Synth || style == BackingStyle.Piano || style == BackingStyle.Lofi ? 0.35 : style == BackingStyle.Funk ? 0.12 : 0.22;
-            return SoundSynth.Normalize(band.Mix(room, style == BackingStyle.Rock ? 5 : 0), 0.7f);
+            return SoundSynth.Master(band.Mix(room, style == BackingStyle.Rock ? 5 : 0));
         }
 
         private void RenderChord(Band band, TempoMap tempo, Chord c, int index, bool tuned)

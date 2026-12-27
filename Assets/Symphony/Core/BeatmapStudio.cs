@@ -259,7 +259,7 @@ namespace SymphonyVR.Core
                 low += slow * slow; high += difference * difference; total += mono[i] * mono[i];
             }
             if (total < 1e-9) return InstrumentIds.Snare;
-            return low / total > 0.35 ? InstrumentIds.Kick : high / total > 2 ? InstrumentIds.HiHat : InstrumentIds.Snare;
+            return low / total > 0.35 ? InstrumentIds.Kick : high / total > 1.1 ? InstrumentIds.HiHat : InstrumentIds.Snare;
         }
 
         /// <summary>

@@ -226,7 +226,7 @@ namespace SymphonyVR.Core
             foreach (BeatmapNote n in Map.Notes)
                 if (!low || (n.Instrument != InstrumentIds.Kick && n.Instrument != InstrumentIds.Tom && n.Instrument != InstrumentIds.Floor))
                     Track.Mix(result, sounds.For(n), n.Time + Map.TimingOffset, 0.12 + 0.24 * n.Velocity);
-            return SoundSynth.Normalize(result, 0.7f);
+            return SoundSynth.Master(result);
         }
     }
 }

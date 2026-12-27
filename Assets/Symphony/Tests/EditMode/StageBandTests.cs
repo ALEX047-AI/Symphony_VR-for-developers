@@ -53,6 +53,105 @@ namespace SymphonyVR.Tests
             }
         }
 
+        private static IEnumerable<Gesture> Gestures() => StageModel.Bands.SelectMany(StageModel.Ensemble).Append(StageModel.Conductor()).Concat(StageModel.StudioCrew()).SelectMany(p => p).Where(p => p.Gesture != null).Select(p => p.Gesture);
+
+        [Test]
+        public void Gestures_KeepBonesAndMoveSmoothly()
+        {
+            Assert.IsTrue(Gestures().Select(g => g.Kind).Distinct().Count() >= 6);
+            foreach (Gesture g in Gestures())
+                foreach (int bar in new[] { 2, 3, 4, 6 })
+                {
+                    Vec3 last = g.At(0, bar, 1).Hand;
+                    double travelled = 0;
+                    for (double beat = 0.01; beat < 12; beat += 0.01)
+                    {
+                        (Vec3 elbow, Vec3 hand) = g.At(beat, bar, 1);
+                        Assert.AreEqual((g.Elbow - g.Shoulder).Length, (elbow - g.Shoulder).Length, 1e-6);
+                        Assert.AreEqual((g.Hand - g.Elbow).Length, (hand - elbow).Length, 1e-6);
+                        double step = (hand - last).Length;
+                        Assert.IsTrue(step < 0.03, g.Kind + ": рывок " + step + " на доле " + beat);
+                        travelled += step;
+                        last = hand;
+                    }
+                    Assert.IsTrue(travelled > 0.05, g.Kind + ": рука стоит");
+                }
+        }
+
+        [Test]
+        public void Gesture_AtRestKeepsBuiltPose()
+        {
+            foreach (Gesture g in Gestures())
+            {
+                (Vec3 elbow, Vec3 hand) = g.At(1.3, 4, 0);
+                Assert.IsTrue((elbow - g.Elbow).Length < 0.02 && (hand - g.Hand).Length < 0.01, g.Kind + ": поза покоя не совпала с моделью");
+            }
+        }
+
+        [Test]
+        public void Conductor_ShowsStrongBeatLowest()
+        {
+            Gesture right = StageModel.Conductor().Last(p => p.Gesture != null).Gesture;
+            foreach (int bar in new[] { 2, 3, 4 })
+                for (int beat = 1; beat < bar; beat++) Assert.IsTrue(right.At(beat, bar, 1).Hand.Y > right.At(0, bar, 1).Hand.Y + 0.03, bar + "/" + beat);
+        }
+
+        [Test]
+        public void People_KnowTheirMovingParts()
+        {
+            foreach (string venue in new[] { "arena", "hall", "park" })
+            {
+                List<ModelPart> crowd = StageModel.Crowd(venue).SelectMany(g => g).ToList();
+                Assert.IsTrue(crowd.All(p => p.Life.Kind != LifeKind.None && p.Life.Crowd), venue);
+                Assert.IsTrue(crowd.Select(p => p.Life.Phase).Distinct().Count() > 40, venue + ": все двигаются одинаково");
+                foreach (ModelPart eye in crowd.Where(p => p.Life.Kind == LifeKind.Eye)) // шейдер считает, что глаза на 0,07 роста выше основания шеи
+                    Assert.AreEqual(0.07 * eye.Life.Height, eye.Position.Y - eye.Life.Neck.Y, 1e-6);
+            }
+            foreach (List<ModelPart> person in StageModel.Bands.SelectMany(StageModel.Ensemble).Append(StageModel.Conductor()).Append(StageModel.Drummer(1)))
+            {
+                Assert.IsTrue(person.Any(p => p.Life.Kind == LifeKind.Head) && person.Any(p => p.Life.Kind == LifeKind.Brow) && person.Any(p => p.Life.Kind == LifeKind.Mouth));
+                Assert.IsTrue(person.All(p => !p.Life.Crowd));
+            }
+            Assert.AreEqual(0.0, CrowdMood.Of(0));
+            Assert.IsTrue(CrowdMood.Of(30) > 0 && CrowdMood.Of(30) < CrowdMood.Of(60));
+            Assert.AreEqual(1.0, CrowdMood.Of(500));
+        }
+
+        [Test]
+        public void Music_IsEquallyLoudAndNotClipped()
+        {
+            foreach (DemoSong song in DemoSong.CreateAll().Where((s, i) => i % 4 == 0))
+            {
+                float[] data = song.RenderBacking();
+                Assert.AreEqual(SoundSynth.MusicLoudness, SoundSynth.Loudness(data), 0.5);
+                Assert.IsTrue(data.All(v => Math.Abs(v) <= 0.94f), song.Map.TrackId);
+            }
+            Assert.AreEqual(0f, SoundSynth.Master(new float[9000])[5]); // тишина остаётся тишиной
+        }
+
+        [Test]
+        public void WideSound_KeepsMonoSumAndQuietIsDarker()
+        {
+            float[] mono = SoundSynth.Drum(InstrumentIds.Snare).Select(v => v * 0.6f).ToArray(), wide = SoundSynth.Widen(mono);
+            Assert.AreEqual(mono.Length * 2, wide.Length);
+            for (int i = 0; i < mono.Length; i += 37) Assert.IsTrue(Math.Abs((wide[i * 2] + wide[i * 2 + 1]) / 2 - mono[i]) < 1e-5);
+            Assert.IsTrue(Enumerable.Range(0, mono.Length).Any(i => Math.Abs(wide[i * 2] - wide[i * 2 + 1]) > 0.02), "каналы одинаковы");
+            double Edge(float[] x) => Enumerable.Range(1, 2000).Sum(i => Math.Abs(x[i] - x[i - 1])) / Enumerable.Range(1, 2000).Sum(i => Math.Abs(x[i]));
+            foreach (string id in new[] { InstrumentIds.Kick, InstrumentIds.Snare, InstrumentIds.Crash })
+                Assert.IsTrue(Edge(SoundSynth.Drum(id, null, 0.25)) < Edge(SoundSynth.Drum(id)), id + ": слабый удар не темнее");
+        }
+
+        [Test]
+        public void PictureScaler_TriesAgainAfterBusyTime()
+        {
+            var scaler = new PictureScaler();
+            for (int i = 0; i < 400; i++) scaler.Add(0.03); // занят процессор: уменьшение не помогло
+            Assert.AreEqual(1.0, scaler.Scale, 1e-9);
+            for (int i = 0; i < 1200; i++) scaler.Add(1 / 60.0); // прошло время, компьютер свободен
+            for (int i = 0; i < 60; i++) scaler.Add(0.03);
+            Assert.IsTrue(scaler.Scale < 1, "наблюдение не возобновилось");
+        }
+
         [Test]
         public void EveryBand_HasFiguresAndOwnSound()
         {

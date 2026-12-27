@@ -177,11 +177,13 @@ namespace SymphonyVR.Core
                 engineer.Add(Tube("headphones", Finish.Rubber, upper.At(side * 0.056, 0.935, 0), upper.At(side * 0.03, 1.0, -0.004), 0.008, 0.008, 8));
             }
             engineer.Add(Tube("headphones", Finish.Rubber, upper.At(-0.03, 1.0, -0.004), upper.At(0.03, 1.0, -0.004), 0.008, 0.008, 8));
+            Enliven(engineer, engineer.Count - 5, upper, 0, Pose.Rest, false);
             engineer.Add(Part("chair-back", Finish.Rubber, body.At(0, 0.42, -0.13), MeshData.Bevel(0.46, 0.6, 0.07, 0.03).Turned(body.Turn)));
             engineer.Add(Part("chair", Finish.Rubber, body.At(0, 0.235, -0.01), MeshData.Bevel(0.46, 0.07, 0.44, 0.025).Turned(body.Turn)));
             engineer.Add(Tube("chair-leg", Finish.Metal, body.At(0, 0.22, 0), body.At(0, 0.03, 0), 0.03, 0.03, 10));
             AddReach(engineer, "arm-hold", upper, 1, new Vec3(0.42, F + 0.95, 4.86), look);
             AddReach(engineer, "arm-move", upper, -1, new Vec3(-0.2, F + 0.95, 4.86), look);
+            Play(engineer, "arm-move", "wave", new Vec3(0, 0, -0.05), new Vec3(0.02, 0, 0)); // ведёт фейдер
 
             body = new Body { Feet = new Vec3(-1.15, F, 5.45), Height = 1.72, Turn = -0.2 };
             look = new Look { Skin = SkinTones[2], Hair = HairTones[0], Top = new Vec3(0.4, 0.1, 0.12), Bottom = new Vec3(0.06, 0.06, 0.08), LongHair = true };
