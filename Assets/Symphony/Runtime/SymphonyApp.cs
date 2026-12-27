@@ -59,9 +59,8 @@ namespace SymphonyVR.Runtime
 
         private void Awake()
         {
-            store = new ProfileStore(Path.Combine(DataFolder, "profile.json"));
-            Profile = store.Load();
-            if (store.LastProblem.Length > 0) Debug.LogWarning("Профиль восстановлен: " + store.LastProblem);
+            players = new PlayerStore(DataFolder);
+            OpenProfile();
             LoadLanguage();
             songs = DemoSong.CreateAll();
             Library = new UserLibrary(Path.Combine(DataFolder, "Songs"));
@@ -187,7 +186,8 @@ namespace SymphonyVR.Runtime
 
             Audio.MenuTick(mode == Mode.Menu);
             UpdateNet();
-            if (mode == Mode.Playing && Listening) UpdateListening();
+            if (mode == Mode.Playing && current.Watch != null) UpdateWatching();
+            else if (mode == Mode.Playing && Listening) UpdateListening();
             else if (mode == Mode.Playing) UpdatePlaying();
             else if (mode == Mode.FreePlay) UpdateFreePlay();
             else if (mode == Mode.Calibration && Audio.Clock.Position > CalibrationBeat * CalibrationBeats) FinishCalibration();
@@ -321,6 +321,7 @@ namespace SymphonyVR.Runtime
             public bool Listen;                                // играет программа: концерт для слушателя или показ урока
             public bool ShowNotes;                             // при прослушивании показать дорожки и ноты
             public Action Finished;                            // что делать после прослушивания
+            public Replay Watch;                               // показать запись вместо игры
             public string Venue;                               // null — площадка из настроек
             public int Audience = FullHouse;                   // сколько групп зрителей из четырёх
             public bool Ranked;                                // записывать рекорд и историю
@@ -339,7 +340,7 @@ namespace SymphonyVR.Runtime
         {
             Track track = current.Track.WithEnsemble(Profile.Wardrobe.Equipped("band").Id);
             if (current.Listen) track = track.WithDrums();
-            Listening = current.Listen;
+            Listening = current.Listen || current.Watch != null;
             mode = Mode.Loading;
             goBack = null;
             Audio.StopSong();
@@ -361,10 +362,23 @@ namespace SymphonyVR.Runtime
             calls = current.Calls;
             nextCall = 0;
             ShowVenue(current.Venue ?? Profile.Venue, current.Audience);
-            if (!Listening) session.Judged += OnJudged;
+            if (!Listening || current.Watch != null) session.Judged += OnJudged;
             if (!Listening) session.Engine.NoteMissed += i => { if (Profile.Judgements) Screen.ShowJudgement(Text["grade.Miss"], new Color(0.6f, 0.62f, 0.7f)); };
             rival = null;
-            if (current.Rival != null)
+            if (current.Watch != null) PrepareWatching();
+            else if (current.Rival == SelfRival)
+            {
+                Replay best = Replays.Find(track.Map);
+                if (best != null)
+                {
+                    rival = new GameSession(track.Map);
+                    List<GameAction> played = best.Aligned();
+                    rivalInput = new RecordedInputProvider(played);
+                    Stage.ShowRival(2, Profile.Wardrobe.Equipped("drums"), Stage.Instrument);
+                    rivalMotion = new DrummerMotion(Stage.RivalPads, played);
+                }
+            }
+            else if (current.Rival != null)
             {
                 ulong seed = (ulong)DateTime.UtcNow.Ticks;
                 RivalLevel level = current.Rival;
@@ -450,6 +464,10 @@ namespace SymphonyVR.Runtime
         {
             SessionReport r = session.Finish();
             LastReport = r;
+            Track track = current.Track;
+            Replay own = session.Recording;
+            string venue = current.Venue;
+            Action back = current.Exit;
             ClearStage();
             bool record = current.Ranked && Profile.Submit(r);
             List<string> awards = current.Ranked ? Profile.Record(r, DateTime.UtcNow) : new List<string>();
@@ -477,11 +495,12 @@ namespace SymphonyVR.Runtime
             awards.AddRange(Profile.UpdateAchievements());
             if (awards.Count > 0) text += "\n" + Text.Format(awards.Count == 1 ? "achievement.new" : "achievement.many", string.Join(", ", awards.Select(id => Text["achievement." + id])));
             Save();
-            SaveReplay();
+            SaveReplay(r, track);
             foreach (Advice a in Coach.Analyze(session.Engine).Take(awards.Count > 0 ? 2 : 3)) text += "\n• " + Describe(a);
             goBack = current.Exit;
             List<MenuItem> items = current.Next?.Invoke() ?? new List<MenuItem>();
             if (!current.Net) items.Add(Item("pause.restart", () => Play(current)));
+            if (duo == null && !current.Net && current.Calls == null) items.Add(Item("replay.watch", () => Watch(track, own, venue, back)));
             items.Add(Item("menu.back", current.Exit));
             Screen.ShowMenu(current.Track.Map.Title, text, items, 0, figures);
             Screen.ShowHistogram(ErrorHistogram.From(session.Engine), Text.Format("results.histogram", ScoreRules.DefaultGoodMs));
@@ -496,10 +515,19 @@ namespace SymphonyVR.Runtime
             return Text.Format("advice." + a.Kind, instrument, share ? a.Value * 100 : Math.Abs(a.Value), a.From, a.To);
         }
 
-        // Последняя игра сохраняется, чтобы её можно было пересчитать командой symphony-cli replay.
-        private void SaveReplay()
+        // Последняя игра сохраняется, чтобы её можно было пересчитать командой symphony-cli replay, а лучшая — чтобы посмотреть и вызвать на дуэль.
+        private void SaveReplay(SessionReport r, Track track)
         {
-            try { File.WriteAllText(Path.Combine(DataFolder, "last-replay.json"), session.Recording.Write()); }
+            Replay replay = session.Recording;
+            replay.Score = r.Score;
+            replay.Accuracy = r.Accuracy;
+            replay.MapKey = Replay.KeyOf(track.Map);
+            replay.Date = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+            try
+            {
+                if (current.Ranked && r.Score > 0) Replays.Offer(replay);
+                File.WriteAllText(Path.Combine(DataFolder, "last-replay.json"), replay.Write());
+            }
             catch (IOException ex) { Debug.LogWarning("Запись игры не сохранена: " + ex.Message); }
         }
     }

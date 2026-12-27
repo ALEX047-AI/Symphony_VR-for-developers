@@ -15,6 +15,7 @@ namespace SymphonyVR.Runtime
         private readonly Dictionary<string, RivalPad> rivalPads = new Dictionary<string, RivalPad>();
         private readonly Transform[] upperArms = new Transform[2], foreArms = new Transform[2], rivalSticks = new Transform[2];
         private Transform rivalBody;
+        private bool performing;
 
         public bool RivalVisible => rivalRoot != null;
         /// <summary>Установка соперника в её собственных координатах.</summary>
@@ -23,20 +24,27 @@ namespace SymphonyVR.Runtime
         public Vector3 RivalTip(int hand) => rivalSticks[hand].TransformPoint(0, (float)StageModel.StickLength, 0);
 
         /// <param name="outfit">Внешность 0..4.</param>
-        public void ShowRival(int outfit, Gear shells, string instrument = Melodic.Kit)
+        public void ShowRival(int outfit, Gear shells, string instrument = Melodic.Kit) => ShowPlayer(outfit, shells, instrument, false);
+
+        /// <summary>Исполнитель за установкой игрока: для просмотра записи со стороны.</summary>
+        public void ShowPerformer(int outfit, Gear shells) => ShowPlayer(outfit, shells, Instrument, true);
+
+        private void ShowPlayer(int outfit, Gear shells, string instrument, bool here)
         {
             HideRival();
-            foreach (GameObject neighbour in leftSide) neighbour.SetActive(false);
+            performing = here;
+            if (here) foreach (StickView own in sticks) own?.Root.gameObject.SetActive(false);
+            if (!here) foreach (GameObject neighbour in leftSide) neighbour.SetActive(false);
             rivalRoot = Child("Rival", transform);
-            Vector3 place = StageModel.RivalPlace.ToUnity();
+            Vector3 place = here ? Vector3.zero : StageModel.RivalPlace.ToUnity();
             rivalRoot.transform.position = place;
-            rivalRoot.transform.rotation = Quaternion.LookRotation(new Vector3(-place.x * 0.8f, 0, -place.z));
+            if (!here) rivalRoot.transform.rotation = Quaternion.LookRotation(new Vector3(-place.x * 0.8f, 0, -place.z));
             rivalShell = new Material(look.Surface(Finish.Shell)) { name = "Rival shell" };
             StageLook.Paint(rivalShell, shells);
 
-            RivalPads = StageModel.Pads(instrument, false, -0.03, 0, 1, shells.Size);
-            List<ModelPart> parts = StageModel.Kit(instrument, RivalPads.Where(p => p.Instrument != InstrumentIds.Kick).ToList(), shells.Depth);
-            foreach (StrikePad pad in RivalPads.Where(p => p.Instrument != InstrumentIds.Kick))
+            RivalPads = here ? Pads : StageModel.Pads(instrument, false, -0.03, 0, 1, shells.Size);
+            List<ModelPart> parts = here ? new List<ModelPart>() : StageModel.Kit(instrument, RivalPads.Where(p => p.Instrument != InstrumentIds.Kick).ToList(), shells.Depth);
+            foreach (StrikePad pad in RivalPads.Where(p => !here && p.Instrument != InstrumentIds.Kick))
             {
                 Transform root = Child(pad.Instrument, rivalRoot.transform).transform;
                 root.localPosition = pad.Center.ToUnity();
@@ -47,7 +55,7 @@ namespace SymphonyVR.Runtime
             Dress(BuildGroup(parts.Where(p => p.Instrument.Length == 0), rivalRoot.transform, Vector3.zero));
             List<ModelPart> person = StageModel.Drummer(outfit);
             bool Still(ModelPart p) => p.Name.StartsWith("stool") || p.Name.StartsWith("rival");
-            BuildGroup(person.Where(Still), rivalRoot.transform, Vector3.zero);
+            BuildGroup(person.Where(p => Still(p) && !(here && p.Name.StartsWith("rival"))), rivalRoot.transform, Vector3.zero);
             rivalBody = Child("Body", rivalRoot.transform).transform;
             BuildGroup(person.Where(p => !Still(p)), rivalBody, Vector3.zero);
             (List<ModelPart> upper, List<ModelPart> fore) = StageModel.DrummerArm(outfit);
@@ -73,6 +81,8 @@ namespace SymphonyVR.Runtime
             Destroy(rivalShell);
             rivalRoot = null;
             rivalPads.Clear();
+            if (performing) foreach (StickView own in sticks) own?.Root.gameObject.SetActive(!handSticks);
+            performing = false;
             foreach (GameObject neighbour in leftSide) neighbour.SetActive(true);
         }
 

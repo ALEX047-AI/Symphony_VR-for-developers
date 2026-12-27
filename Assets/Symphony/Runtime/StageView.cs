@@ -144,7 +144,7 @@ namespace SymphonyVR.Runtime
                 sticks[i].Rest = new Vector3(side * 0.13f, (float)Pads[1].Center.Y + 0.2f, (float)Pads[1].Center.Z - 0.02f);
                 sticks[i].Tip = sticks[i].From = sticks[i].Rest;
                 sticks[i].Target = null;
-                sticks[i].Root.gameObject.SetActive(!headset);
+                sticks[i].Root.gameObject.SetActive(!headset && !performing);
             }
         }
 

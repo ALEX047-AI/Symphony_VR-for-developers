@@ -35,6 +35,22 @@ namespace SymphonyVR.Core
             return new Track(map, map.TrackId, () => song.RenderFor(map), song);
         }
 
+        /// <summary>Находит трек по идентификатору из истории: с нужными сложностью и инструментом. Нет такого — null.</summary>
+        public static Track Find(IEnumerable<Track> library, string trackId)
+        {
+            List<Track> all = library.ToList();
+            Track own = all.FirstOrDefault(t => t.Map.TrackId == trackId);
+            if (own != null) return own;
+            int part = trackId.IndexOf('~');
+            string head = part < 0 ? trackId : trackId.Substring(0, part);
+            string[] tail = part < 0 ? new string[0] : trackId.Substring(part + 1).Split('-');
+            if (part >= 0 && (tail.Length != 2 || !Melodic.IsMelodic(tail[0]) || !MapTools.Difficulties.Contains(tail[1]))) return null;
+            DemoSong composed = Composer.FromId(head);
+            IEnumerable<DemoSong> demos = all.Where(t => t.Demo != null).Select(t => t.Demo).Concat(composed == null ? new DemoSong[0] : new[] { composed });
+            if (part >= 0) return demos.Where(d => d.Map.TrackId == head).Select(d => From(d, tail[1], tail[0])).FirstOrDefault();
+            return demos.Where(d => trackId.StartsWith(d.Map.TrackId)).SelectMany(d => MapTools.Difficulties.Select(x => From(d, x))).FirstOrDefault(t => t.Map.TrackId == trackId);
+        }
+
         /// <summary>
         /// Другой темп. Готовые композиции синтезируются заново и сохраняют высоту тона;
         /// звук карт игрока передискретизируется, поэтому вместе с темпом меняется и высота.

@@ -31,7 +31,7 @@ namespace SymphonyVR.Runtime
                 Item("settings.sound", ShowSoundSettings), Item("settings.game", ShowGameSettings), Item("settings.kit", ShowKitSettings), Item("settings.picture", ShowPictureSettings), Item("settings.keys", () => ShowKeys("")),
                 Switch(() => Text["settings.language"], () => { Profile.Language = Profile.Language == "en" ? "ru" : "en"; LoadLanguage(); }, ShowSettings)
             };
-            if (!settingsInPause) items.Add(Item("settings.reset", () => Ask("settings.reset", Text["settings.reset.ask"], () => { store.Delete(); Profile = new PlayerProfile(); LoadLanguage(); Commit(ShowSettings); }, ShowSettings)));
+            if (!settingsInPause) items.Add(Item("settings.reset", () => Ask("settings.reset", Text["settings.reset.ask"], () => { store.Delete(); Replays.Clear(); Profile = new PlayerProfile(); LoadLanguage(); Commit(ShowSettings); }, ShowSettings)));
             Page("menu.settings", back, items.ToArray());
         }
 

@@ -66,7 +66,7 @@ namespace SymphonyVR.Core
         public List<HistoryEntry> History = new List<HistoryEntry>();
         public Dictionary<string, BestResult> Best = new Dictionary<string, BestResult>();
 
-        public const int HistoryLimit = 100;
+        public const int HistoryLimit = 300;
 
         /// <summary>Дополняет историю и возвращает новые достижения.</summary>
         public List<string> Record(SessionReport r, DateTime utc)
@@ -100,6 +100,22 @@ namespace SymphonyVR.Core
             if (Best.TryGetValue(r.TrackId, out BestResult old) && old.Score >= r.Score) return false;
             Best[r.TrackId] = new BestResult { Score = r.Score, Accuracy = r.Accuracy, MaxCombo = r.MaxCombo };
             return true;
+        }
+
+        /// <summary>Чистый профиль для нового игрока. Остаётся то, что зависит от компьютера, а не от человека.</summary>
+        public PlayerProfile ForNewPlayer()
+        {
+            PlayerProfile p = Parse(Write());
+            var fresh = new PlayerProfile();
+            p.NetName = "";
+            p.LeftHanded = p.Seated = false;
+            p.HeightOffset = p.KitDistance = 0;
+            p.KitScale = p.NoteSpeed = 1;
+            p.BestConcert = 0;
+            p.Instrument = fresh.Instrument;
+            p.Favorites = fresh.Favorites; p.Lessons = fresh.Lessons; p.Challenges = fresh.Challenges; p.Achievements = fresh.Achievements;
+            p.Wardrobe = fresh.Wardrobe; p.Tour = fresh.Tour; p.Concert = fresh.Concert; p.History = fresh.History; p.Best = fresh.Best;
+            return p;
         }
 
         public string Write() => Json.Write(new Dictionary<string, object>

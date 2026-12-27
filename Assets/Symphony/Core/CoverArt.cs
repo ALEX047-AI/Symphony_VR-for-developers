@@ -58,15 +58,15 @@ namespace SymphonyVR.Core
             return data;
         }
 
-        private static double Edge(double distance, int size) => Math.Max(0, Math.Min(1, distance * size / 2 + 0.5));
+        internal static double Edge(double distance, int size) => Math.Max(0, Math.Min(1, distance * size / 2 + 0.5));
 
-        private static double Segment(double x, double y, double ax, double ay, double bx, double by)
+        internal static double Segment(double x, double y, double ax, double ay, double bx, double by)
         {
             double dx = bx - ax, dy = by - ay, t = Math.Max(0, Math.Min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
             return Math.Sqrt(Math.Pow(x - ax - dx * t, 2) + Math.Pow(y - ay - dy * t, 2));
         }
 
-        private static byte[] Paint(int size, Func<double, double, (double, double, double)> color)
+        internal static byte[] Paint(int size, Func<double, double, (double, double, double)> color)
         {
             var data = new byte[size * size * 4];
             for (int j = 0, p = 0; j < size; j++)
@@ -78,7 +78,7 @@ namespace SymphonyVR.Core
             return data;
         }
 
-        private static (double, double, double) Mix((double R, double G, double B) a, (double R, double G, double B) b, double k) =>
+        internal static (double, double, double) Mix((double R, double G, double B) a, (double R, double G, double B) b, double k) =>
             (a.R + (b.R - a.R) * k, a.G + (b.G - a.G) * k, a.B + (b.B - a.B) * k);
 
         private static (double, double, double) Hsv(double h, double s, double v)

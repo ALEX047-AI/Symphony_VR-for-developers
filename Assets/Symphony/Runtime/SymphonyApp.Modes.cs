@@ -60,6 +60,7 @@ namespace SymphonyVR.Runtime
             else items.Add(Item("menu.create", ShowRecordings));
             items.Add(Item("menu.shop", ShowShop));
             items.Add(Item("menu.progress", ShowProgressScreen));
+            items.Add(new MenuItem(() => Text.Format("menu.players", NameOf(players.Current)), ShowPlayers) { Icon = "players", Hint = Text["hint.players"] });
             items.Add(Item("menu.settings", ShowSettings));
             items.Add(Item("menu.about", () => { ShowInfo("menu.about", Text.Format("about", Application.version), ShowMain); Screen.ShowPicture(Logo, ""); }));
             if (Hands.HeadsetActive) items.Add(Item("menu.diagnostics", StartDiagnostics));
@@ -117,12 +118,32 @@ namespace SymphonyVR.Runtime
             };
             string text = Text[Profile.History.Count == 0 ? "progress.empty" : "progress.recent"];
             foreach (HistoryEntry h in Enumerable.Reverse(Profile.History).Take(6)) text += "\n" + Text.Format("progress.line", h.Date, TitleOf(h.TrackId), h.Score, h.Accuracy * 100);
-            text += "\n\n" + Text["progress.achievements"];
-            foreach (string id in new[] { "first", "rank-s", "combo-100", "no-miss", "school", "challenger", "concert", "tour", "tour-gold" })
-                text += "\n" + (Profile.Achievements.Contains(id) ? "★ " : "☆ ") + Text["achievement." + id];
             goBack = ShowMain;
-            Screen.ShowMenu(Text["menu.progress"], text, new List<MenuItem> { Item("menu.back", ShowMain) }, -1, figures);
+            List<string> played = new[] { "" }.Concat(Enumerable.Reverse(Profile.History).Select(h => h.TrackId).Distinct()).ToList();
+            if (!played.Contains(progressTrack)) progressTrack = "";
+            var items = new List<MenuItem>();
+            if (played.Count > 1) items.Add(Choice(() => Text.Format("progress.track", progressTrack.Length == 0 ? Text["progress.all"] : TitleOf(progressTrack)), side => { progressTrack = Turn(played, progressTrack, side); ShowProgressScreen(); }));
+            items.Add(Item("replays", ShowReplays));
+            items.Add(new MenuItem(() => Text["progress.achievements"], ShowAchievements) { Note = AchievementIds.Count(Profile.Achievements.Contains) + " / " + AchievementIds.Length });
+            items.Add(Item("menu.back", ShowMain));
+            Screen.ShowMenu(Text["menu.progress"], text, items, -1, figures);
+            List<HistoryEntry> games = Progress.Of(Profile, progressTrack);
+            if (games.Count == 0) return;
+            Destroy(chart);
+            chart = Picture(Progress.Chart(games.Select(g => g.Accuracy).ToList(), CoverSize), CoverSize);
+            Screen.ShowPicture(chart, Progress.Trend(games) is (double before, double after) ? Text.Format("progress.trend", games.Count, before * 100, after * 100) : Text.Format("progress.few", games.Count));
         }
+
+        private static readonly string[] AchievementIds = { "first", "rank-s", "combo-100", "no-miss", "school", "challenger", "concert", "tour", "tour-gold" };
+
+        private void ShowAchievements()
+        {
+            goBack = ShowProgressScreen;
+            Screen.ShowMenu(Text["progress.achievements"], string.Join("\n", AchievementIds.Select(id => (Profile.Achievements.Contains(id) ? "★ " : "☆ ") + Text["achievement." + id])), new List<MenuItem> { Item("menu.back", ShowProgressScreen) });
+        }
+
+        private string progressTrack = "";
+        private Texture2D chart;
 
         private string TitleOf(string trackId)
         {
@@ -199,9 +220,11 @@ namespace SymphonyVR.Runtime
             SetInstrument(map.InstrumentProfile);
             bool user = track.Demo == null, favorite = Profile.Favorites.Contains(track.Map.TrackId);
             string text = Text.Format("song.body", map.Artist.Length == 0 ? "—" : map.Artist, string.Join(", ", map.Tags.Select(Genre)), Math.Round(map.Bpm), map.BeatsPerBar, Clock(map.Duration), map.Notes.Count);
-            text += "\n" + (Profile.Best.TryGetValue(map.TrackId, out BestResult best) ? Text.Format("song.best.full", best.Score, SessionReport.RankFor(best.Accuracy), best.Accuracy * 100) : Text["song.best.none"]);
+            text += "\n" + (Profile.Best.TryGetValue(map.TrackId, out BestResult record) ? Text.Format("song.best.full", record.Score, SessionReport.RankFor(record.Accuracy), record.Accuracy * 100) : Text["song.best.none"]);
             if (user && speed != 1) text += "\n" + Text["song.pitch"];
-            var levels = new RivalLevel[] { null }.Concat(Rivals).ToList();
+            Replay best = speed == 1 ? Replays.Find(map) : null;
+            if (best == null && chosenRival == SelfRival) chosenRival = null;
+            var levels = new RivalLevel[] { null }.Concat(Rivals).Concat(best == null ? new RivalLevel[0] : new[] { SelfRival }).ToList();
             var items = new List<MenuItem>
             {
                 Item("song.play", () => Play(new Performance { Track = Variant(track).AtSpeed(speed), Rival = chosenRival, Duo = duoChosen, Ranked = speed == 1 && !duoChosen, Exit = () => ShowSong(track, 0) }))
@@ -212,6 +235,7 @@ namespace SymphonyVR.Runtime
             if (!duoChosen) items.Add(Choice(() => Text.Format("song.rival", chosenRival == null ? Text["off"] : Text["level." + chosenRival.Name]), side => { chosenRival = Turn(levels, chosenRival, side); ShowSong(track); }));
             items.Add(Item("song.practice", () => ShowPractice(track, 0)));
             items.Add(Item("song.preview", () => ListenTo(Variant(track).AtSpeed(speed), () => ShowSong(track))));
+            if (best != null) items.Add(Item("replay.best", () => Watch(Variant(track), best, null, () => ShowSong(track))));
             items.Add(new MenuItem(() => Text[favorite ? "song.unfavorite" : "song.favorite"], () =>
             {
                 if (!Profile.Favorites.Remove(track.Map.TrackId)) Profile.Favorites.Add(track.Map.TrackId);

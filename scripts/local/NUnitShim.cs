@@ -8,6 +8,8 @@ using System.Reflection;
 namespace NUnit.Framework
 {
     [AttributeUsage(AttributeTargets.Method)] public sealed class TestAttribute : Attribute { }
+    [AttributeUsage(AttributeTargets.Method)] public sealed class SetUpAttribute : Attribute { }
+    [AttributeUsage(AttributeTargets.Method)] public sealed class TearDownAttribute : Attribute { }
 
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
     public sealed class TestCaseAttribute : Attribute
@@ -39,6 +41,11 @@ namespace NUnit.Framework
 
     public static class Runner
     {
+        private static void Each<T>(object fixture) where T : Attribute
+        {
+            foreach (MethodInfo m in fixture.GetType().GetMethods()) if (m.GetCustomAttribute<T>() != null) m.Invoke(fixture, null);
+        }
+
         public static int Run()
         {
             int passed = 0, failed = 0;
@@ -52,7 +59,13 @@ namespace NUnit.Framework
                     foreach (object[] args in cases)
                     {
                         string name = type.Name + "." + m.Name + "(" + string.Join(", ", args) + ")";
-                        try { m.Invoke(Activator.CreateInstance(type), args); System.Threading.Interlocked.Increment(ref passed); }
+                        object fixture = Activator.CreateInstance(type);
+                        try
+                        {
+                            Each<SetUpAttribute>(fixture);
+                            try { m.Invoke(fixture, args); } finally { Each<TearDownAttribute>(fixture); }
+                            System.Threading.Interlocked.Increment(ref passed);
+                        }
                         catch (TargetInvocationException ex) { System.Threading.Interlocked.Increment(ref failed); Console.WriteLine("ПРОВАЛ " + name + ": " + ex.InnerException); }
                     }
                 });

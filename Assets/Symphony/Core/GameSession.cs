@@ -52,10 +52,27 @@ namespace SymphonyVR.Core
         public string TrackId = "";
         public double LatencyMs;
         public List<GameAction> Actions = new List<GameAction>();
+        /// <summary>Итог исполнения и отпечаток нот, на которых оно сыграно.</summary>
+        public int Score;
+        public double Accuracy;
+        public string MapKey = "", Date = "";
+
+        /// <summary>Отпечаток нот и темпа: меняется вместе с ними, но не зависит от названия.</summary>
+        public static string KeyOf(Beatmap map)
+        {
+            ulong hash = 14695981039346656037;
+            void Add(string s) { foreach (char c in s) hash = unchecked((hash ^ c) * 1099511628211); }
+            foreach (BeatmapNote n in map.Notes) Add(Math.Round(n.Time * 1000) + n.Instrument);
+            Add("/" + Math.Round(map.Duration * 1000) + "/" + Math.Round(map.TimingOffset * 1000));
+            return hash.ToString("x16");
+        }
+
+        /// <summary>Удары без задержки звука, на которой была сыграна запись: так их можно повторить на любом устройстве.</summary>
+        public List<GameAction> Aligned() => Actions.Select(a => new GameAction(a.Time - LatencyMs / 1000, a.Instrument, a.Source, a.Velocity)).ToList();
 
         public string Write() => Json.Write(new Dictionary<string, object>
         {
-            ["replayVersion"] = Version, ["trackId"] = TrackId, ["latencyMs"] = LatencyMs,
+            ["replayVersion"] = Version, ["trackId"] = TrackId, ["latencyMs"] = LatencyMs, ["score"] = Score, ["accuracy"] = Accuracy, ["mapKey"] = MapKey, ["date"] = Date,
             ["actions"] = Actions.Select(a => (object)new Dictionary<string, object>
             {
                 ["time"] = a.Time, ["instrument"] = a.Instrument, ["source"] = a.Source, ["velocity"] = a.Velocity
@@ -66,7 +83,7 @@ namespace SymphonyVR.Core
         {
             Dictionary<string, object> o = Json.Obj(Json.Parse(json), "Запись");
             if (Json.Int(o, "replayVersion", 0) != Version) throw new JsonFormatException("Версия записи не поддерживается.");
-            var replay = new Replay { TrackId = Json.Str(o, "trackId"), LatencyMs = Json.Num(o, "latencyMs", 0) };
+            var replay = new Replay { TrackId = Json.Str(o, "trackId"), LatencyMs = Json.Num(o, "latencyMs", 0), Score = Json.Int(o, "score", 0), Accuracy = Json.Num(o, "accuracy", 0), MapKey = Json.Str(o, "mapKey"), Date = Json.Str(o, "date") };
             foreach (object item in Json.Arr(o, "actions"))
             {
                 Dictionary<string, object> a = Json.Obj(item, "Действие");

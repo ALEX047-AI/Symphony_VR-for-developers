@@ -13,7 +13,7 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|melody|bars|look|input. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|melody|bars|players|look|input. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Часть input шлёт настоящие нажатия Windows: только она замечает, что сборка не слышит клавиатуру и мышь.
@@ -72,6 +72,7 @@ namespace SymphonyVR.Runtime
             if (part == "headset") { yield return InHeadset(); Finish(); yield break; }
             if (part == "melody") { yield return Melody(); Finish(); yield break; }
             if (part == "bars") { yield return Bars(); Finish(); yield break; }
+            if (part == "players") { yield return Players(); Finish(); yield break; }
             if (part == "look") { yield return Look(); Finish(); yield break; }
             yield return Shot("01-menu");
             yield return Choose("menu.play");
@@ -414,6 +415,79 @@ namespace SymphonyVR.Runtime
             Check(app.Stage.Instrument == Melodic.Kit, "В меню не вернулись барабаны.");
         }
 
+        /// <summary>Запись исполнения, просмотр со всех камер, дуэль с собой, второй игрок и график.</summary>
+        private IEnumerator Players()
+        {
+            app.ShowMain();
+            yield return Shot("70-menu");
+            yield return Choose("menu.composer");
+            yield return Tap(Key.Escape);
+            // Короткая композиция из библиотеки: с неё начинается список.
+            yield return Choose("menu.play");
+            yield return Tap(Key.Enter);
+            yield return Choose("song.play");
+            yield return WaitFor(() => app.IsPlaying, 20);
+            yield return Play(false);
+            yield return WaitFor(() => app.LastReport != null, 10);
+            int score = app.LastReport.Score;
+            string id = app.LastReport.TrackId;
+            Check(app.Replays.Find(id)?.Score == score, "Лучшее исполнение не сохранилось.");
+            yield return Choose("replay.watch");
+            yield return WaitFor(() => app.IsPlaying, 20);
+            int before = app.Audio.DrumEvents;
+            yield return WaitFor(() => app.Audio.Clock.Position > 9, 20);
+            Check(app.Stage.RivalVisible && app.Audio.DrumEvents - before >= 8 && app.WatchCut.Length > 0, "Повтор не звучит или исполнителя не видно.");
+            foreach (string view in ReplayCamera.Views.Skip(1))
+            {
+                yield return Tap(Key.RightArrow);
+                yield return new WaitForSecondsRealtime(0.8f);
+                Check(app.WatchCut == view, "Камера не переключилась: " + app.WatchCut);
+                yield return Shot("71-watch-" + view);
+            }
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+            Check(!app.Stage.RivalVisible, "Исполнитель остался на сцене.");
+            yield return Shot("72-song");
+            while (!app.Screen.Items.Any(i => i.Label().Contains(app.Text["level.self"])))
+            {
+                int row = app.Screen.Items.ToList().FindIndex(i => i.Label().StartsWith(app.Text["song.rival"].Split('{')[0]));
+                for (int guard = 0; app.Screen.Selected != row && guard < 20; guard++) yield return Tap(app.Screen.Selected < row ? Key.DownArrow : Key.UpArrow, 0.02f);
+                yield return Tap(Key.LeftArrow);
+            }
+            yield return Choose("song.play");
+            yield return WaitFor(() => app.IsPlaying, 20);
+            yield return Play(false, 9);
+            yield return Shot("73-self");
+            Check(app.Stage.RivalVisible, "Лучшая запись не вышла соперником.");
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+            app.ShowMain();
+            yield return Choose("menu.progress");
+            yield return Shot("74-progress");
+            yield return Choose("progress.achievements");
+            yield return Shot("77-achievements");
+            yield return Tap(Key.Escape);
+            yield return Choose("replays");
+            yield return Shot("75-replays");
+            app.ShowMain();
+            yield return Choose("menu.players");
+            yield return Choose("players.new");
+            Check(app.Players.Players.Count == 2 && app.Profile.Best.Count == 0 && app.Replays.All().Count == 0, "Новый игрок начал с чужими рекордами.");
+            yield return Shot("76-players");
+            app.Profile.Wardrobe.Add(5);
+            yield return Tap(Key.Home, 0.02f);
+            for (int guard = 0; app.Screen.Selected != 0 && guard < 9; guard++) yield return Tap(Key.UpArrow, 0.02f);
+            yield return Tap(Key.Enter);
+            Check(app.Profile.Best.ContainsKey(id) && app.Players.Current.Id.Length == 0, "Первый игрок не вернулся со своим рекордом.");
+            yield return Choose("menu.players");
+            for (int guard = 0; app.Screen.Selected != 1 && guard < 9; guard++) yield return Tap(app.Screen.Selected < 1 ? Key.DownArrow : Key.UpArrow, 0.02f);
+            yield return Tap(Key.Enter);
+            yield return Choose("menu.players");
+            yield return Choose("players.delete");
+            yield return Choose("yes");
+            Check(app.Players.Players.Count == 1 && app.Profile.Best.ContainsKey(id), "Игрок не удалён или удалено лишнее.");
+        }
+
         private IEnumerator Bars()
         {
             app.Profile.Instrument = Melodic.Timpani;
@@ -637,7 +711,7 @@ namespace SymphonyVR.Runtime
                     changed = true;
                 }
                 if (changed) Send();
-                if (full || series != null) frames.Add(Time.unscaledDeltaTime);
+                frames.Add(Time.unscaledDeltaTime);
                 if (now > 1 && now < app.CurrentMap.Duration - 1 && app.Audio.MusicPlaying)
                     worstSync = Math.Max(worstSync, Math.Abs(app.Audio.MusicSamplePosition - now));
                 if (full && !shot && now > app.CurrentMap.Duration * 0.4) { shot = true; yield return Shot("04-game"); }
