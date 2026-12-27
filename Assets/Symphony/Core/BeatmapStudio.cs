@@ -8,8 +8,8 @@ namespace SymphonyVR.Core
     public sealed class BeatmapStudio
     {
         private const int HistoryLimit = 200;
-        private readonly List<List<BeatmapNote>> undo = new List<List<BeatmapNote>>();
-        private readonly List<List<BeatmapNote>> redo = new List<List<BeatmapNote>>();
+        private struct State { public List<BeatmapNote> Notes; public double Bpm; public List<TempoChange> Tempo; }
+        private readonly List<State> undo = new List<State>(), redo = new List<State>();
         private readonly HashSet<string> selection = new HashSet<string>();
         private List<BeatmapNote> clipboard = new List<BeatmapNote>();
         private int nextId = 1;
@@ -105,11 +105,62 @@ namespace SymphonyVR.Core
         public bool Undo() => Swap(undo, redo);
         public bool Redo() => Swap(redo, undo);
 
-        private bool Swap(List<List<BeatmapNote>> from, List<List<BeatmapNote>> to)
+        // ---------- Темп ----------
+
+        /// <summary>Начало участка с постоянным темпом, в который попадает время.</summary>
+        public double TempoStart(double time) => Map.TempoChanges.Where(c => c.Time <= time + 1e-6).Select(c => c.Time).DefaultIfEmpty(0).Last();
+
+        /// <summary>
+        /// Задаёт темп с этого места до следующей смены. Звук при этом не меняется, поэтому ноты остаются на своих секундах,
+        /// а сетка перестраивается под музыку. Смена встаёт на ближайшую линию сетки.
+        /// </summary>
+        public bool SetTempo(double time, double bpm)
+        {
+            Guard.Finite(time, nameof(time));
+            if (!(bpm >= TempoMap.MinBpm && bpm <= TempoMap.MaxBpm)) return false;
+            int at = Map.TempoChanges.FindIndex(c => Math.Abs(c.Time - time) < 1e-6);
+            if (at < 0) { time = Place(time); at = Map.TempoChanges.FindIndex(c => Math.Abs(c.Time - time) < 1e-3); }
+            if (at < 0 && time > 1e-3 && time >= Map.Duration - 1e-3) return false;
+            Remember();
+            if (at >= 0) Map.TempoChanges[at] = new TempoChange(Map.TempoChanges[at].Time, bpm);
+            else if (time <= 1e-3) Map.Bpm = bpm;
+            else Map.TempoChanges = Map.TempoChanges.Append(new TempoChange(time, bpm)).OrderBy(c => c.Time).ToList();
+            return true;
+        }
+
+        /// <summary>Убирает смену темпа, с которой начинается участок.</summary>
+        public bool RemoveTempo(double time)
+        {
+            double start = TempoStart(time);
+            if (start <= 0) return false;
+            Remember();
+            Map.TempoChanges = Map.TempoChanges.Where(c => c.Time != start).ToList();
+            return true;
+        }
+
+        /// <summary>Подбирает темп участка так, чтобы ближайшая доля попала точно в указанный момент.</summary>
+        public bool AlignBeat(double time)
+        {
+            double start = TempoStart(time - 1e-5), bpm = Map.CreateTempoMap().BpmAt(start), beats = Math.Round((time - start) * bpm / 60);
+            return beats >= 1 && SetTempo(start, beats * 60 / (time - start));
+        }
+
+        /// <summary>Удвоенный или половинный темп — обычная ошибка определения; исправляется для всей карты.</summary>
+        public bool ScaleTempo(double factor)
+        {
+            if (Map.TempoChanges.Select(c => c.Bpm).Append(Map.Bpm).Any(b => !(b * factor >= TempoMap.MinBpm && b * factor <= TempoMap.MaxBpm))) return false;
+            Remember();
+            Map.Bpm *= factor;
+            Map.TempoChanges = Map.TempoChanges.Select(c => new TempoChange(c.Time, c.Bpm * factor)).ToList();
+            return true;
+        }
+
+        private bool Swap(List<State> from, List<State> to)
         {
             if (from.Count == 0) return false;
             to.Add(Snapshot());
-            Map.Notes = from[from.Count - 1];
+            State s = from[from.Count - 1];
+            (Map.Notes, Map.Bpm, Map.TempoChanges) = (s.Notes, s.Bpm, s.Tempo);
             from.RemoveAt(from.Count - 1);
             selection.RemoveWhere(id => Map.Notes.All(n => n.Id != id));
             return true;
@@ -122,7 +173,7 @@ namespace SymphonyVR.Core
             redo.Clear();
         }
 
-        private List<BeatmapNote> Snapshot() => Map.Notes.Select(n => n.Clone()).ToList();
+        private State Snapshot() => new State { Notes = Map.Notes.Select(n => n.Clone()).ToList(), Bpm = Map.Bpm, Tempo = Map.TempoChanges.ToList() };
         private void Sort() => Map.Notes = Map.Notes.OrderBy(n => n.Time).ToList();
 
         private double Place(double time)

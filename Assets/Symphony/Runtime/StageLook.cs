@@ -104,10 +104,27 @@ namespace SymphonyVR.Runtime
             material.SetFloat("_Kind", gear.Pattern);
         }
 
-        public void Apply(string venue)
+        /// <param name="haze">Множитель густоты дымки из настроек игрока.</param>
+        public void Apply(string venue, VenueTheme theme, float haze, float power)
         {
             mood = Moods[venue];
-            if (light != null && light.Palette.Length == 2) mood = mood.With(light.Palette[0].ToColor(), light.Palette[1].ToColor());
+            mood = light != null && light.Palette.Length == 2 ? mood.With(light.Palette[0].ToColor(), light.Palette[1].ToColor()) : mood.With(mood.Accent, mood.Accent2);
+            if (theme != null)
+            {
+                Color Own(Vec3? c, Color other) => c.HasValue ? c.Value.ToColor() : other;
+                mood.Accent = Own(theme.Accent, mood.Accent);
+                mood.Accent2 = Own(theme.Accent2, mood.Accent2);
+                mood.Sky = Own(theme.Sky, mood.Sky);
+                mood.Ground = Own(theme.Ground, mood.Ground);
+                mood.Key = Own(theme.Key, mood.Key);
+                float density = mood.Haze.a;
+                mood.Haze = Own(theme.Haze, mood.Haze);
+                mood.Haze.a = density * (float)theme.HazeAmount;
+                power *= (float)theme.Light;
+            }
+            mood.Haze.a *= haze;
+            mood.KeyPower *= Mathf.Sqrt(power); // установка остаётся видна и при слабом свете
+            mood.SidePower *= power;
             Shader.SetGlobalColor("_StageSky", mood.Sky);
             Shader.SetGlobalColor("_StageGround", mood.Ground);
             Shader.SetGlobalColor("_StageHaze", mood.Haze);

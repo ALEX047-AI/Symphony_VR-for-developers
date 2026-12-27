@@ -74,7 +74,7 @@ namespace SymphonyVR.Runtime
             {
                 ConcertPlan.Item c = Profile.Concert.Items[i];
                 int index = i;
-                items.Add(new MenuItem(() => Text.Format("concert.item", index + 1, TitleOf(c.TrackId), Text["difficulty." + c.Difficulty], Text["venue." + c.Venue]), () => EditConcertItem(index, 0)));
+                items.Add(new MenuItem(() => Text.Format("concert.item", index + 1, TitleOf(c.TrackId), Text["difficulty." + c.Difficulty], VenueName(c.Venue)), () => EditConcertItem(index, 0)));
             }
             if (Profile.Concert.Items.Count < ConcertPlan.MaxItems)
                 items.Add(Item("concert.add", () =>
@@ -100,7 +100,7 @@ namespace SymphonyVR.Runtime
             {
                 Choice(() => Text.Format("concert.song", TitleOf(c.TrackId)), side => { c.TrackId = ids[(Math.Max(0, ids.IndexOf(c.TrackId)) + side + ids.Count) % ids.Count]; Changed(); }),
                 Choice(() => Text.Format("song.difficulty", Text["difficulty." + c.Difficulty]), side => { c.Difficulty = Turn(MapTools.Difficulties, c.Difficulty, side); Changed(); }),
-                Choice(() => Text.Format("settings.venue", Text["venue." + c.Venue]), side => { c.Venue = Turn(StageModel.Venues, c.Venue, side); Changed(); }),
+                Choice(() => Text.Format("settings.venue", VenueName(c.Venue)), side => { c.Venue = Turn(Themes.Ids, c.Venue, side); Changed(); }),
                 Choice(() => Text.Format("concert.place", index + 1), side => { int to = Mathf.Clamp(index + side, 0, plan.Items.Count - 1); plan.Move(index, side); planItem = to; Changed(); })
             };
             if (plan.Items.Count > 1) items.Add(Item("concert.remove", () => { plan.Items.RemoveAt(index); Save(); ShowConcertPlan(0); }));
@@ -116,7 +116,7 @@ namespace SymphonyVR.Runtime
             List<(Track Track, string Venue)> program = Profile.Concert.Items.Select(i => (Track: library.FirstOrDefault(t => t.Map.TrackId == i.TrackId), Item: i))
                 .Where(x => x.Track != null).Select(x => (x.Track.Demo == null ? x.Track : Track.From(x.Track.Demo, x.Item.Difficulty), x.Item.Venue)).ToList();
             bool standard = Json.Write(Profile.Concert.Write()) == Json.Write(ConcertPlan.Default().Write());
-            string list = string.Join("\n", program.Select((t, i) => i + 1 + ". " + t.Track.Map.Title + ", " + Text["venue." + t.Venue]));
+            string list = string.Join("\n", program.Select((t, i) => i + 1 + ". " + t.Track.Map.Title + ", " + VenueName(t.Venue)));
             var items = new List<MenuItem>();
             if (program.Count > 0)
             {
@@ -189,7 +189,7 @@ namespace SymphonyVR.Runtime
             if (time < map.Duration + 0.2) { applauseEnd = 0; return; }
             if (applauseEnd == 0)
             {
-                bool clap = !current.ShowNotes && Stage.VenueId != "studio";
+                bool clap = !current.ShowNotes && Stage.BaseVenue != "studio";
                 applauseEnd = time + (clap ? 4 : 0.6);
                 if (clap) Audio.PlayApplause(1);
             }
@@ -218,7 +218,7 @@ namespace SymphonyVR.Runtime
             {
                 if (Screen != null) Screen.Curtain();
                 Stage.ShowVenue(venue, Profile.LowDetail);
-                Audio.SetVenue(venue);
+                Audio.SetVenue(Stage.BaseVenue);
                 ApplyView();
             }
             Stage.ShowAudience(Profile.LowDetail ? 0 : audience);
@@ -233,7 +233,7 @@ namespace SymphonyVR.Runtime
         {
             ClearStage();
             goBack = ShowMain;
-            var items = new List<MenuItem> { Item("menu.recorder", ShowRecordings), Item("menu.pattern", ShowPatterns), Item("menu.studio", ShowStudio), Item("concert.edit", ShowConcertPlan), Item("menu.back", ShowMain) };
+            var items = new List<MenuItem> { Item("menu.recorder", ShowRecordings), Item("menu.pattern", ShowPatterns), Item("menu.studio", ShowStudio), Item("concert.edit", ShowConcertPlan), Item("venues", ShowVenues), Item("exchange", ShowExchange), Item("menu.back", ShowMain) };
             Screen.ShowMenu(Text["menu.create"], Text["create.hint"], items);
         }
 

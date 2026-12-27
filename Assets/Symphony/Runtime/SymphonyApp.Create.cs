@@ -136,7 +136,7 @@ namespace SymphonyVR.Runtime
             items.Add(Item("studio.folder", () => Application.OpenURL("file:///" + Library.ImportFolder.Replace('\\', '/'))));
             items.Add(Item("studio.refresh", ShowStudio));
             items.Add(Item("menu.back", ShowCreate));
-            Screen.ShowMenu(Text["menu.studio"], Text.Format("studio.start", Library.ImportFolder), items);
+            Screen.ShowMenu(Text["menu.studio"], Text.Format("studio.start", Shown(Library.ImportFolder)), items);
         }
 
         private IEnumerator Import(string file)
@@ -216,6 +216,24 @@ namespace SymphonyVR.Runtime
             Play(new Performance { Track = new Track(MapTools.Copy(edited.Map), edited.AudioId, edited.Render), Exit = ReturnToStudio, Venue = Profile.Venue });
         }
 
+        /// <summary>Темп участка, в котором стоит курсор редактора.</summary>
+        private void ShowStudioTempo(int select)
+        {
+            BeatmapStudio model = Studio.Model;
+            double at = Studio.Cursor, start = model.TempoStart(at), bpm = model.Map.CreateTempoMap().BpmAt(start);
+            goBack = () => { Screen.HideMenu(); goBack = null; };
+            void Changed(bool done) { if (done) { Studio.MarkDirty(); Studio.Refresh(); } ShowStudioTempo(-1); }
+            var items = new List<MenuItem>
+            {
+                Item("studio.done", goBack),
+                Choice(() => Text.Format("tempo.value", bpm), side => Changed(model.SetTempo(start, Math.Round(bpm * 2) / 2 + side * 0.5))),
+                Item("tempo.align", () => Changed(model.AlignBeat(at)))
+            };
+            if (at - start > 0.01) items.Add(Item("tempo.add", () => Changed(model.SetTempo(at, bpm))));
+            if (start > 0) items.Add(Item("tempo.remove", () => Changed(model.RemoveTempo(at))));
+            Screen.ShowMenu(Text["studio.tempo"], Text.Format("tempo.hint", at, start, model.Map.TempoChanges.Count), items, select);
+        }
+
         private void ShowStudioProperties() => ShowStudioProperties(0);
 
         private void ShowStudioProperties(int select)
@@ -231,8 +249,8 @@ namespace SymphonyVR.Runtime
                 Item("studio.done", goBack),
                 Line("studio.title", () => map.Title, s => { if (s.Trim().Length > 0) map.Title = s; }),
                 Line("studio.artist", () => map.Artist, s => map.Artist = s),
-                Choice(() => Text.Format("studio.bpm", map.Bpm), side => { map.Bpm = Math.Max(TempoMap.MinBpm, Math.Min(TempoMap.MaxBpm, map.Bpm + side * 0.5)); Changed(); }),
-                Item("studio.double", () => { map.Bpm = map.Bpm * 2 <= 240 ? map.Bpm * 2 : map.Bpm / 2; Changed(); }),
+                Choice(() => Text.Format("studio.bpm", map.Bpm), side => { Studio.Model.SetTempo(0, map.Bpm + side * 0.5); Changed(); }),
+                Item("studio.double", () => { Studio.Model.ScaleTempo(map.Bpm * 2 <= 240 ? 2 : 0.5); Changed(); }),
                 Choice(() => Text.Format("studio.offset", map.TimingOffset * 1000), side => { map.TimingOffset = Math.Round(Math.Max(-5, Math.Min(5, map.TimingOffset + side * 0.005)), 3); Changed(); }),
                 Choice(() => Text.Format("studio.meter", map.BeatsPerBar), side => { map.BeatsPerBar = Mathf.Clamp(map.BeatsPerBar + side, 2, 7); Changed(); }),
                 Choice(() => Text.Format("song.difficulty", Text["difficulty." + map.Difficulty]), side => { map.Difficulty = Turn(MapTools.Difficulties, map.Difficulty, side); Changed(); }),

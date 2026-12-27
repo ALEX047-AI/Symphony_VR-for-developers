@@ -507,6 +507,34 @@ namespace SymphonyVR.Core
 
         public static float[] ReadAudio(string file) { using (FileStream s = File.OpenRead(file)) return WavFile.Read(s); }
 
+        /// <summary>Файл звука карты как есть.</summary>
+        public byte[] AudioBytes(Beatmap map)
+        {
+            if (!ContentPath.IsSafeRelative(map.AudioSource)) throw new ArgumentException("Недопустимый путь к звуку.");
+            return File.ReadAllBytes(Path.Combine(folder, map.AudioSource));
+        }
+
+        /// <summary>Добавляет чужую карту. Такая же уже есть — возвращает её имя; занято имя — даёт новое.</summary>
+        public string Add(Beatmap map, byte[] audio, out bool fresh)
+        {
+            Beatmap copy = MapTools.Copy(map);
+            if (!copy.Tags.Contains("user")) copy.Tags.Insert(0, "user");
+            string Body(Beatmap m) { Beatmap x = MapTools.Copy(m); x.TrackId = x.AudioSource = "same"; return BeatmapSerializer.Write(x); }
+            fresh = false;
+            foreach (Track t in Load()) if (Body(t.Map) == Body(copy) && AudioBytes(t.Map).SequenceEqual(audio)) return t.Map.TrackId;
+            string name = new string(map.TrackId.ToLowerInvariant().Select(c => c < 128 && char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+            if (name.StartsWith("user-", StringComparison.Ordinal)) name = name.Substring(5);
+            string stem = "user-" + (name.Length > 60 ? name.Substring(0, 60) : name), id = stem;
+            for (int i = 2; File.Exists(Path.Combine(folder, id + ".json")) || File.Exists(Path.Combine(folder, id + ".wav")); i++) id = stem + "-" + i;
+            copy.TrackId = id;
+            copy.AudioSource = id + ".wav";
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, copy.AudioSource), audio);
+            Save(copy);
+            fresh = true;
+            return id;
+        }
+
         /// <summary>Новая карта для записи: имя файла превращается в безопасный идентификатор.</summary>
         public Beatmap Create(string title, float[] audio, double bpm)
         {

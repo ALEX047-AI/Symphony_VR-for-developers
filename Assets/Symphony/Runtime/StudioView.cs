@@ -26,6 +26,7 @@ namespace SymphonyVR.Runtime
         private readonly List<Text> bars = new List<Text>();
         private double viewStart, cursor, playFrom;
         private float pixelsPerBeat = 60;
+        private Canvas page;
         private bool playing, dirty, confirmExit;
         private int nextSound;
         private Vector2 pressedAt, pointerNow;
@@ -38,12 +39,13 @@ namespace SymphonyVR.Runtime
         public double Cursor => cursor;
         public bool IsPlaying => playing;
         /// <summary>Выход из редактора и пробная игра обрабатывает приложение.</summary>
-        public event Action Closed, TestRequested, PropertiesRequested;
+        public event Action Closed, TestRequested, PropertiesRequested, TempoRequested;
 
         public void Build(SymphonyApp owner)
         {
             app = owner;
             Font font = ScreenView.SetupPage(gameObject);
+            page = GetComponent<Canvas>();
             title = ScreenView.Label(font, transform, 28, TextAnchor.UpperLeft, new Vector2(-10, 320), new Vector2(1180, 40), ScreenView.Ink);
             title.fontStyle = FontStyle.Bold;
             status = ScreenView.Label(font, transform, 18, TextAnchor.UpperLeft, new Vector2(-10, 285), new Vector2(1180, 28), ScreenView.Muted);
@@ -59,7 +61,7 @@ namespace SymphonyVR.Runtime
             {
                 (() => app.Text["studio.play"], TogglePlay), (() => app.Text["studio.auto"], AutoNotes), (() => app.Text.Format("studio.grid", studio.GridDivisions), NextGrid),
                 (() => app.Text["studio.undo"], () => { studio.Undo(); Changed(); }), (() => app.Text["studio.redo"], () => { studio.Redo(); Changed(); }),
-                (() => app.Text["studio.properties"], () => PropertiesRequested?.Invoke()), (() => app.Text["studio.test"], () => { Stop(); TestRequested?.Invoke(); }), (() => app.Text["studio.save"], Save), (() => app.Text["studio.exit"], Exit)
+                (() => app.Text["studio.tempo"], AskTempo), (() => app.Text["studio.properties"], () => PropertiesRequested?.Invoke()), (() => app.Text["studio.test"], () => { Stop(); TestRequested?.Invoke(); }), (() => app.Text["studio.save"], Save), (() => app.Text["studio.exit"], Exit)
             });
             hint = ScreenView.Label(font, transform, 15, TextAnchor.UpperLeft, new Vector2(0, -318), new Vector2(1216, 44), ScreenView.Muted);
             gameObject.SetActive(false);
@@ -84,6 +86,8 @@ namespace SymphonyVR.Runtime
             hint.text = app.Text["studio.hint"];
         }
 
+        public void AskTempo() { Stop(); TempoRequested?.Invoke(); }
+
         public void Hide() { Stop(); gameObject.SetActive(false); }
 
         /// <summary>Перечитывает темп и волну после изменения свойств карты.</summary>
@@ -95,7 +99,7 @@ namespace SymphonyVR.Runtime
         }
 
         public void MarkDirty() => dirty = true;
-        private void Changed() { dirty = true; confirmExit = false; note = ""; }
+        private void Changed() { tempo = studio.Map.CreateTempoMap(); dirty = true; confirmExit = false; note = ""; }
 
         private double Beat(double time) => tempo.TimeToBeat(time);
         private float X(double time) => Left + (float)(Beat(time) - viewStart) * pixelsPerBeat;
@@ -173,6 +177,7 @@ namespace SymphonyVR.Runtime
 
         private void Update()
         {
+            page.sortingOrder = app.Screen.MenuVisible ? -1 : 0; // свойства и темп открываются поверх редактора
             if (app.Desktop.Typing || app.Screen.MenuVisible) return;
             if (playing)
             {
@@ -188,7 +193,7 @@ namespace SymphonyVR.Runtime
             Pointer();
             if (!Open || studio == null) return;
             title.text = studio.Map.Title + (dirty ? " *" : "");
-            status.text = note.Length > 0 ? note : app.Text.Format("studio.status", studio.Map.Bpm, studio.Map.Notes.Count, studio.Selection.Count, cursor, studio.Map.Duration);
+            status.text = note.Length > 0 ? note : app.Text.Format("studio.status", tempo.BpmAt(cursor), studio.Map.Notes.Count, studio.Selection.Count, cursor, studio.Map.Duration);
             status.color = confirmExit ? new Color(1, 0.7f, 0.4f) : ScreenView.Muted;
             BarNumbers();
             timeline.SetVerticesDirty();
@@ -248,7 +253,7 @@ namespace SymphonyVR.Runtime
                 studio.DeleteSelected();
                 Changed();
             }
-            if (inside && click && pointerNow.y <= WaveTop && pointerNow.y > RowsTop) { Stop(); cursor = tempo.Snap(TimeAt(pointerNow.x), studio.GridDivisions); }
+            if (inside && click && pointerNow.y <= WaveTop && pointerNow.y > RowsTop) { Stop(); cursor = Keyboard.current != null && Keyboard.current.shiftKey.isPressed ? TimeAt(pointerNow.x) : tempo.Snap(TimeAt(pointerNow.x), studio.GridDivisions); }
             if (inside && click && row >= 0)
             {
                 pressed = true;
@@ -335,6 +340,11 @@ namespace SymphonyVR.Runtime
                 float y = RowsTop - RowHeight * (Row(n) + 0.5f), h = 10 + 14 * (float)n.Velocity;
                 if (picked) Timeline.Quad(vh, x - 9, y - h - 3, x + 9, y + h + 3, Color.white);
                 Timeline.Quad(vh, x - 6, y - h, x + 6, y + h, StageView.Colors[n.Instrument]);
+            }
+            foreach (TempoChange change in studio.Map.TempoChanges)
+            {
+                float x = X(change.Time);
+                if (x >= Left && x <= Right) { Timeline.Quad(vh, x - 1.5f, RowsBottom, x + 1.5f, WaveTop, new Color(0.7f, 0.5f, 1, 0.8f)); Timeline.Quad(vh, x - 6, WaveTop - 8, x + 6, WaveTop, new Color(0.7f, 0.5f, 1)); }
             }
             float c = X(cursor);
             if (c >= Left && c <= Right) Timeline.Quad(vh, c - 1, RowsBottom, c + 1, WaveTop + 8, new Color(1, 0.55f, 0.35f));

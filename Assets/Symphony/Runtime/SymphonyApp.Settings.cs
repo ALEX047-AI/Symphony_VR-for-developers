@@ -28,7 +28,7 @@ namespace SymphonyVR.Runtime
             Action back = settingsInPause ? ShowPauseMenu : (Action)ShowMain;
             var items = new List<MenuItem>
             {
-                Item("settings.sound", ShowSoundSettings), Item("settings.game", ShowGameSettings), Item("settings.kit", ShowKitSettings), Item("settings.picture", ShowPictureSettings), Item("settings.keys", () => ShowKeys("")),
+                Item("settings.sound", ShowSoundSettings), Item("settings.game", ShowGameSettings), Item("settings.kit", ShowKitSettings), Item("settings.picture", ShowPictureSettings), Item("settings.light", ShowLightSettings), Item("settings.keys", () => ShowKeys("")),
                 Switch(() => Text["settings.language"], () => { Profile.Language = Profile.Language == "en" ? "ru" : "en"; LoadLanguage(); }, ShowSettings)
             };
             if (!settingsInPause) items.Add(Item("settings.reset", () => Ask("settings.reset", Text["settings.reset.ask"], () => { store.Delete(); Replays.Clear(); Profile = new PlayerProfile(); LoadLanguage(); Commit(ShowSettings); }, ShowSettings)));
@@ -83,10 +83,9 @@ namespace SymphonyVR.Runtime
             Action p = ShowPictureSettings;
             var items = new List<MenuItem>
             {
-                Choice(() => Text.Format("settings.venue", Text["venue." + Profile.Venue]), side => { Profile.Venue = Turn(StageModel.Venues, Profile.Venue, side); Commit(p); }),
+                Choice(() => Text.Format("settings.venue", VenueName(Profile.Venue)), side => { Profile.Venue = Turn(Themes.Ids, Profile.Venue, side); Commit(p); }),
                 Switch(() => Text.Format("settings.quality", Text[Profile.LowQuality ? "quality.low" : "quality.high"]), () => Profile.LowQuality = !Profile.LowQuality, p),
-                Switch(() => Text.Format("settings.detail", YesNo(Profile.LowDetail)), () => Profile.LowDetail = !Profile.LowDetail, p),
-                Switch(() => Text.Format("settings.effects", YesNo(Profile.ReducedEffects)), () => Profile.ReducedEffects = !Profile.ReducedEffects, p)
+                Switch(() => Text.Format("settings.detail", YesNo(Profile.LowDetail)), () => Profile.LowDetail = !Profile.LowDetail, p)
             };
             if (!Hands.HeadsetActive && !Application.isMobilePlatform)
             {

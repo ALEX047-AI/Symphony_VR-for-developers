@@ -274,7 +274,7 @@ namespace SymphonyVR.Core
             {
                 Dictionary<string, object> o = Json.Obj(item, "Номер концерта");
                 string difficulty = Json.Str(o, "difficulty"), venue = Json.Str(o, "venue");
-                plan.Items.Add(new Item { TrackId = Json.Str(o, "trackId"), Difficulty = MapTools.Difficulties.Contains(difficulty) ? difficulty : "normal", Venue = StageModel.Venues.Contains(venue) ? venue : "arena" });
+                plan.Items.Add(new Item { TrackId = Json.Str(o, "trackId"), Difficulty = MapTools.Difficulties.Contains(difficulty) ? difficulty : "normal", Venue = VenueTheme.IsVenue(venue) ? venue : "arena" });
             }
             return plan;
         }

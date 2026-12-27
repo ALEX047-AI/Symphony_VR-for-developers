@@ -13,7 +13,7 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|cohost|cojoin|melody|bars|players|look|input. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|cohost|cojoin|melody|bars|players|craft|look|input. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Часть input шлёт настоящие нажатия Windows: только она замечает, что сборка не слышит клавиатуру и мышь.
@@ -73,6 +73,7 @@ namespace SymphonyVR.Runtime
             if (part == "headset") { yield return InHeadset(); Finish(); yield break; }
             if (part == "melody") { yield return Melody(); Finish(); yield break; }
             if (part == "bars") { yield return Bars(); Finish(); yield break; }
+            if (part == "craft") { yield return Craft(); Finish(); yield break; }
             if (part == "players") { yield return Players(); Finish(); yield break; }
             if (part == "look") { yield return Look(); Finish(); yield break; }
             yield return Shot("01-menu");
@@ -271,6 +272,105 @@ namespace SymphonyVR.Runtime
             yield return new WaitForSecondsRealtime(0.5f);
             yield return Shot("54-net-result");
             yield return new WaitForSecondsRealtime(host ? 3 : 1);
+        }
+
+        /// <summary>Своя площадка, концерт на ней, обмен файлом, смена темпа в редакторе и свет во время игры.</summary>
+        private IEnumerator Craft()
+        {
+            app.ShowMain();
+            yield return Choose("menu.create");
+            yield return Choose("venues");
+            yield return Shot("85-venues");
+            yield return Choose("venues.new");
+            string id = app.Themes.Own.LastOrDefault();
+            Check(id != null && app.Stage.VenueId == id, "Своя площадка не открылась.");
+            foreach ((string row, int times) in new[] { ("venues.accent", 1), ("venues.accent2", 8), ("venues.air", 2), ("venues.decor", 1) })
+                for (int i = 0; i < times; i++) { if (i == 0) yield return Focus(row); yield return Tap(Key.RightArrow, 0.03f); }
+            yield return new WaitForSecondsRealtime(0.6f);
+            yield return Shot("86-venue-columns");
+            foreach (string decor in new[] { "orbs", "gates", "pyramids" }) { yield return Focus("venues.decor"); yield return Tap(Key.RightArrow); yield return new WaitForSecondsRealtime(0.6f); yield return Shot("87-" + decor); }
+            Check(new VenueThemes(app.Themes.Folder).Find(id)?.DecorId == "pyramids", "Правка площадки не сохранилась.");
+            yield return Choose("venues.use");
+            Check(app.Profile.Venue == id, "Площадка не выбрана.");
+
+            DemoSong song = DemoSong.CreateAll()[1];
+            var recorder = new FreeRecorder();
+            foreach (BeatmapNote n in song.Map.Notes.Where(n => n.Time < 12)) recorder.Add(n.Time, n.Instrument, n.Velocity);
+            Beatmap map = app.Library.Create("craft", recorder.Render(song.Map.Bpm, false), song.Map.Bpm);
+            recorder.FillMap(map, 4);
+            app.Library.Save(map);
+            app.Profile.Concert.Items[0].TrackId = map.TrackId;
+            app.Profile.Concert.Items[0].Venue = id;
+            app.ShowMain();
+            yield return Choose("menu.create");
+            yield return Choose("exchange");
+            yield return Choose("exchange.concert");
+            yield return WaitFor(() => app.Screen.Items.Count == 1, 20);
+            yield return Shot("88-written");
+            app.Profile.Concert = ConcertPlan.Default();
+            app.Themes.Delete(id);
+            app.Library.Delete(map);
+            yield return Tap(Key.Enter);
+            yield return Shot("89-exchange");
+            yield return Choose("exchange.open");
+            yield return WaitFor(() => app.Screen.Items.Any(i => i.Label() == app.Text["exchange.add.concert"]), 20);
+            yield return Shot("90-pack");
+            yield return Choose("exchange.add.concert");
+            ConcertPlan.Item first = app.Profile.Concert.Items[0];
+            Check(app.Library.Load().Any(t => t.Map.TrackId == first.TrackId) && app.Themes.Find(first.Venue) != null, "Концерт из файла не собрался.");
+
+            app.ShowMain();
+            yield return Choose("menu.concert");
+            yield return Choose("concert.start");
+            yield return WaitFor(() => app.IsPlaying && app.Audio.Clock.Position > 1, 30);
+            Check(app.Stage.VenueId == first.Venue, "Номер играется не на своей площадке.");
+            foreach (string style in new[] { "sweep", "pulse", "calm", "auto", "wave" })
+            {
+                yield return Tap(Key.F6);
+                Check(app.Profile.LightStyle == style, "Свет не переключился: " + app.Profile.LightStyle);
+                yield return new WaitForSecondsRealtime(0.8f);
+                if (style != "auto") yield return Shot("91-light-" + style);
+            }
+            yield return Tap(Key.Escape);
+            yield return Choose("menu.settings");
+            yield return Choose("settings.light");
+            yield return Focus("settings.light.power");
+            for (int i = 0; i < 4; i++) yield return Tap(Key.LeftArrow, 0.03f);
+            yield return Shot("92-light-settings");
+            Check(Math.Abs(app.Profile.LightPower - 0.6) < 0.01, "Яркость света не изменилась.");
+            app.Profile.LightPower = 1;
+            yield return Tap(Key.Escape);
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+
+            app.ShowMain();
+            yield return Choose("menu.create");
+            yield return Choose("menu.studio");
+            yield return Choose("studio.edit");
+            yield return WaitFor(() => app.Studio.Open, 20);
+            BeatmapStudio model = app.Studio.Model;
+            double bpm = model.Map.Bpm;
+            for (int i = 0; i < 16; i++) yield return Tap(Key.RightArrow, 0.02f);
+            app.Studio.AskTempo();
+            yield return null;
+            yield return Choose("tempo.add");
+            yield return Focus("tempo.value");
+            for (int i = 0; i < 6; i++) yield return Tap(Key.RightArrow, 0.03f);
+            yield return Shot("93-tempo");
+            Check(model.Map.TempoChanges.Count == 1 && model.Map.Bpm == bpm && model.Map.TempoChanges[0].Bpm > bpm + 2, "Темп внутри карты не изменился.");
+            yield return Tap(Key.Escape);
+            yield return Shot("94-tempo-grid");
+            app.Studio.Save();
+            Check(app.Library.Load().Any(t => t.Map.TempoChanges.Count == 1), "Смена темпа не сохранилась.");
+            app.Studio.Exit();
+        }
+
+        private IEnumerator Focus(string key)
+        {
+            string label = app.Text[key].Split('{')[0];
+            int target = app.Screen.Items.ToList().FindIndex(i => i.Label().StartsWith(label));
+            if (target < 0) { errors.Add("Нет строки меню " + key + "."); yield break; }
+            for (int guard = 0; app.Screen.Selected != target && guard < 60; guard++) yield return Tap(app.Screen.Selected < target ? Key.DownArrow : Key.UpArrow, 0.02f);
         }
 
         /// <summary>Концерт вдвоём из двух номеров: барабаны и маримба, общий счёт одинаков у обеих сторон.</summary>

@@ -64,6 +64,7 @@ namespace SymphonyVR.Runtime
             LoadLanguage();
             songs = DemoSong.CreateAll();
             Library = new UserLibrary(Path.Combine(DataFolder, "Songs"));
+            Themes = new VenueThemes(Path.Combine(DataFolder, "Venues"));
             ReloadLibrary();
 
             View = Camera.main;
@@ -87,6 +88,7 @@ namespace SymphonyVR.Runtime
             Audio = Child<AudioDirector>("Audio");
             Audio.Request(library[0]);
             Stage = Child<StageView>("Stage");
+            Stage.Themes = Themes;
             Hands = Child<Hands>("Hands");
             Desktop = Child<DesktopInput>("Desktop input");
             ApplySettings();
@@ -99,6 +101,7 @@ namespace SymphonyVR.Runtime
             Studio.Closed += ShowStudio;
             Studio.TestRequested += TestStudioMap;
             Studio.PropertiesRequested += ShowStudioProperties;
+            Studio.TempoRequested += () => ShowStudioTempo(0);
             Pattern = Child<PatternView>("Pattern");
             Pattern.Build(this, SavePattern, ExportPattern);
             Pattern.Closed += ShowPatterns;
@@ -141,7 +144,7 @@ namespace SymphonyVR.Runtime
             }
             View.allowMSAA = !Profile.LowQuality;
             BuildStage();
-            Audio.SetVenue(Stage.VenueId);
+            Audio.SetVenue(Stage.BaseVenue);
             Audio.SetGear(Profile.Wardrobe.Equipped("drums"), Profile.Wardrobe.Equipped("cymbals"));
             ApplyView();
         }
@@ -182,6 +185,7 @@ namespace SymphonyVR.Runtime
             Hands.Tick();
             if (Desktop.StatsToggled) Screen.ToggleStats();
             if (Desktop.FullScreenToggled) ToggleFullScreen();
+            if (Desktop.LightToggled && mode == Mode.Playing) NextLightStyle();
             HideIdleCursor();
 
             Audio.MenuTick(mode == Mode.Menu);
@@ -221,9 +225,12 @@ namespace SymphonyVR.Runtime
         private void TurnView()
         {
             if (Hands.HeadsetActive || (mode == Mode.Playing && Listening && !current.ShowNotes)) return;
-            Quaternion target = Recorder.Open && !Recorder.Performing ? Quaternion.Euler(17, 0, 0) : Quaternion.Euler(viewAngle.x, viewAngle.y + (Screen.MenuVisible ? -17 : 0), 0); // над пультом студии видно окно аппаратной
+            Quaternion target = Recorder.Open && !Recorder.Performing ? Quaternion.Euler(17, 0, 0) : Surveying ? Quaternion.Euler(1, 10, 0) : Quaternion.Euler(viewAngle.x, viewAngle.y + (Screen.MenuVisible ? -17 : 0), 0); // над пультом студии видно окно аппаратной
             View.transform.rotation = Quaternion.Slerp(View.transform.rotation, target, 1 - Mathf.Exp(-6 * Time.unscaledDeltaTime));
         }
+
+        // При правке своей площадки камера показывает правую половину сцены целиком: предметы стоят по обе стороны одинаково.
+        private bool Surveying => Screen.MenuVisible && goBack == ShowVenues;
 
         private Vector2 viewAngle = new Vector2(20, 0);
 
@@ -479,7 +486,7 @@ namespace SymphonyVR.Runtime
                 (Points(r.Score), Text["tile.score"]), (r.Rank, Text["tile.rank"]), ((r.Accuracy * 100).ToString("F1") + "%", Text["tile.accuracy"]), (r.MaxCombo.ToString(), Text["tile.combo"]),
                 (r.Perfect.ToString(), Text["grade.Perfect"]), (r.Good.ToString(), Text["grade.Good"]), (r.Miss.ToString(), Text["tile.miss"]), (r.ExtraHits.ToString(), Text["tile.extra"])
             };
-            if (Stage.VenueId != "studio" && r.Accuracy >= 0.5) Audio.PlayApplause((float)r.Accuracy);
+            if (Stage.BaseVenue != "studio" && r.Accuracy >= 0.5) Audio.PlayApplause((float)r.Accuracy);
             string text = Text.Format("results.timing", r.MeanErrorMs, r.StdDevMs) + "\n" + (Melodic.IsMelodic(Stage.Instrument) ? Text["results.bars"] + "  " + string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Melodic.LaneOf(i.Instrument) + 1 + ":\u00A0" + i.Hits + "/" + i.Notes))
                 : string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Text["instrument." + i.Instrument] + " " + i.Hits + "/" + i.Notes)));
             if (rival != null)

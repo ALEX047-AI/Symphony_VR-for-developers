@@ -43,6 +43,8 @@ namespace SymphonyVR.Runtime
         /// <summary>В меню строку открывает и пробел; при вводе текста и в редакторах он занят другим.</summary>
         public bool Accept => Confirm || accept.WasPressedThisFrame();
         public bool FullScreenToggled => Keyboard.current != null && Keyboard.current.f11Key.wasPressedThisFrame;
+        /// <summary>F6 меняет рисунок света во время концерта.</summary>
+        public bool LightToggled => Keyboard.current != null && Keyboard.current.f6Key.wasPressedThisFrame;
         private static bool Alt => Keyboard.current != null && Keyboard.current.altKey.isPressed;
         public bool Back => back.WasPressedThisFrame();
         public bool Rebinding { get; private set; }

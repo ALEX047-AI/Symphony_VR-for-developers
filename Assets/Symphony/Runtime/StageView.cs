@@ -70,7 +70,13 @@ namespace SymphonyVR.Runtime
         private MaterialPropertyBlock block;
         private GameObject kitRoot, venueRoot, peopleRoot;
         private Transform leftArm, rightArm, viewer;
-        private string venueId, band = "duo";
+        private string venueId, baseVenue = "arena", band = "duo";
+        private VenueTheme theme;
+        private string lightStyle = "wave";
+        private float lightPower = 1, lightMotion = 1, hazePower = 1, crowdMotion = 1;
+        private Beatmap tempoOf;
+        private TempoMap tempo;
+        private (double Beat, int Bars) shownBeat = (0, 4);
         private float energy, bpm = 120;
         private bool lanesVisible, handSticks;
 
@@ -89,6 +95,28 @@ namespace SymphonyVR.Runtime
         public bool KeepSharp { get; set; }
         public double PictureScale => scaler.Scale;
         public string VenueId => venueId;
+        /// <summary>Готовая площадка, на которой построена своя.</summary>
+        public string BaseVenue => baseVenue;
+        public Color AccentColor => look.Accent;
+        /// <summary>Свои площадки; без них известны только готовые.</summary>
+        public VenueThemes Themes { get; set; }
+
+        public void UseLight(PlayerProfile profile)
+        {
+            lightStyle = profile.LightStyle;
+            lightMotion = (float)profile.LightMotion;
+            crowdMotion = (float)profile.CrowdMotion;
+            bool repaint = lightPower != (float)profile.LightPower || hazePower != (float)profile.HazePower;
+            lightPower = (float)profile.LightPower;
+            hazePower = (float)profile.HazePower;
+            if (repaint && venueId != null) look.Apply(baseVenue, theme, hazePower, lightPower);
+        }
+
+        /// <summary>Показывает новый свет, пока музыка стоит на паузе.</summary>
+        public void Relight() => ShowBeat(shownBeat.Beat, shownBeat.Bars, true);
+
+        /// <summary>Файл площадки изменился: при следующем показе она строится заново.</summary>
+        public void ForgetVenue() => venueId = null;
 
         /// <param name="headset">В шлеме палочки держит игрок, а обработка кадра выключена.</param>
         /// <param name="tried">Предмет, который примеряют в магазине.</param>
@@ -109,9 +137,10 @@ namespace SymphonyVR.Runtime
             scaler.Reset();
             fitPicture = !headset;
             StageLook.SetScale(1);
-            if (look.Dress(shells, Worn("cymbals"), Worn("light")) && venueId != null) look.Apply(venueId);
+            if (look.Dress(shells, Worn("cymbals"), Worn("light")) && venueId != null) look.Apply(baseVenue, theme, hazePower, lightPower);
+            UseLight(profile);
             string worn = Worn("band").Id;
-            if (worn != band) { band = worn; if (venueId != null && peopleRoot != null) BuildPeople(venueId); }
+            if (worn != band) { band = worn; if (venueId != null && peopleRoot != null) BuildPeople(baseVenue); }
             ShowVenue(profile.Venue, profile.LowDetail);
             foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
                 if (light.type == LightType.Directional) light.shadows = profile.LowQuality ? LightShadows.None : LightShadows.Soft;
@@ -224,7 +253,8 @@ namespace SymphonyVR.Runtime
             Quaternion facing = viewer == null ? Quaternion.identity : viewer.rotation;
             if (engine != null)
             {
-                bpm = (float)engine.Map.Bpm;
+                if (tempoOf != engine.Map) { tempoOf = engine.Map; tempo = engine.Map.CreateTempoMap(); }
+                bpm = (float)tempo.BpmAt(System.Math.Max(0, songTime));
                 List<BeatmapNote> notes = engine.Map.Notes;
                 for (int i = FirstVisible(notes, songTime - 0.15); i < notes.Count && used < PoolSize; i++)
                 {
@@ -281,11 +311,12 @@ namespace SymphonyVR.Runtime
         public void ShowBeat(double beat, int beatsPerBar, bool playing)
         {
             energy = Mathf.MoveTowards(energy, playing ? 1 : 0.25f, Time.deltaTime);
-            float amount = ReducedEffects ? 0.3f : 1, jump = venueId == "hall" ? 0.12f : 1;
+            shownBeat = (beat, beatsPerBar);
+            float amount = ReducedEffects ? 0.3f : 1, jump = (baseVenue == "hall" ? 0.12f : 1) * crowdMotion;
             for (int g = 0; g < crowd.Count; g++)
             {
                 float phase = (float)((beat + g * 0.12) % 2) * Mathf.PI;
-                crowd[g].localPosition = new Vector3(Mathf.Sin(phase) * 0.03f, Mathf.Abs(Mathf.Sin(phase)) * 0.09f * jump, 0) * (energy * amount);
+                crowd[g].localPosition = new Vector3(Mathf.Sin(phase) * 0.03f * crowdMotion, Mathf.Abs(Mathf.Sin(phase)) * 0.09f * jump, 0) * (energy * amount);
             }
             for (int m = 0; m < musicians.Count; m++)
             {
@@ -309,14 +340,16 @@ namespace SymphonyVR.Runtime
                 rightArm.localRotation = Quaternion.Euler((-25 + 45 * down * (place < 1 ? 1 : 0.6f)) * energy, side * 22 * energy, 0);
                 leftArm.localRotation = Quaternion.Euler((-15 + 25 * down) * energy, 0, 0);
             }
-            float hit = playing ? Mathf.Pow(1 - (float)(beat - System.Math.Floor(beat)), 3) * amount : 0;
+            float hit = playing ? (float)LightShow.FlashAt(beat, bpm) * amount * Mathf.Min(1, lightPower) * (lightStyle == "calm" ? 0.3f : 1) : 0;
             for (int i = 0; i < beams.Count; i++)
             {
                 (Transform root, Quaternion rest, Material light, bool moving) = beams[i];
-                float side = i < beams.Count / 2 ? -1 : 1, slow = (float)(beat % 16) / 16 * Mathf.PI * 2;
-                if (moving) root.rotation = Quaternion.Euler(Mathf.Sin(slow * 2 + i * 0.9f) * 13 * amount, side * Mathf.Sin(slow + i * 0.5f) * 24 * amount, 0) * rest;
-                Color color = moving && (i + (int)(beat / 4)) % 2 == 1 ? look.Accent2 : look.Accent;
-                light.SetColor(GlowColor, color * ((moving ? 0.34f : 0.16f) * (0.45f + 0.55f * energy) + hit * (moving ? 0.22f : 0.03f)));
+                LightShow.State show = LightShow.At(lightStyle, beat, i, beams.Count, bpm);
+                float swing = amount * lightMotion, flash = playing ? (float)show.Flash * amount : 0;
+                if (moving) root.rotation = Quaternion.Euler((float)show.Pitch * swing, (float)show.Yaw * swing, 0) * rest;
+                Color color = moving && show.Second ? look.Accent2 : look.Accent;
+                float still = ReducedEffects ? 1 : (float)show.Power;
+                light.SetColor(GlowColor, color * (((moving ? 0.34f * still : 0.16f) * (0.45f + 0.55f * energy) + flash * (moving ? 0.22f : 0.03f)) * lightPower));
             }
             look.Pulse((float)(beat % 4096), energy, 1.5f + (playing ? hit * 2.2f : 0.4f));
             mirrorGlow.SetColor(GlowColor, look.Accent * look.Mirror * (1 + hit));
@@ -334,18 +367,22 @@ namespace SymphonyVR.Runtime
         /// <summary>Сколько групп зрителей пришло. Группы перемешаны, поэтому при меньшем числе ряды просто реже.</summary>
         public void ShowAudience(int groups)
         {
+            if (theme != null) groups = Mathf.Min(groups, theme.Crowd);
             for (int g = 0; g < crowd.Count; g++) crowd[g].gameObject.SetActive(g < groups);
         }
 
         private void BuildVenue(string id)
         {
             venueId = id;
+            theme = Themes?.Find(id);
+            id = baseVenue = Themes == null ? id : Themes.BaseOf(id);
             if (venueRoot != null) Discard(venueRoot);
             foreach (var beam in beams) Destroy(beam.Light);
             beams.Clear();
-            look.Apply(id);
+            look.Apply(id, theme, hazePower, lightPower);
             venueRoot = Child("Venue", transform);
             List<ModelPart> parts = StageModel.Venue(id);
+            if (theme != null) parts.AddRange(theme.Parts());
             BuildRecordLamp(parts.Where(p => p.Name == "rec-lamp").ToList());
             parts.RemoveAll(p => p.Name == "rec-lamp");
             BuildGroup(parts, venueRoot.transform, Vector3.zero);
