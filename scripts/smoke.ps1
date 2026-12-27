@@ -12,10 +12,22 @@ $failed = 0
 $width, $height = if ($Photo) { 1920, 1080 } else { 1280, 720 }
 $extra = if ($Photo) { '-photo', '-popupwindow' } else { @() }
 
+# При съёмке большое окно уходит за край экрана, чтобы не мешать работать. Проверка плавности идёт в обычном окне.
+Add-Type -Name Window -Namespace Smoke -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);'
+function Hide-Window($Game) {
+    for ($wait = 0; $wait -lt 100 -and -not $Game.HasExited; $wait++) {
+        $Game.Refresh()
+        if ($Game.MainWindowHandle -ne [IntPtr]::Zero) { [Smoke.Window]::SetWindowPos($Game.MainWindowHandle, [IntPtr]1, -6000, 0, 0, 0, 0x11) | Out-Null; return }
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 function Start-Part([string]$Part) {
     $folder = "$root/Logs/smoke/$Part"
     if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
-    Start-Process $Exe -PassThru -ArgumentList (@('-smoke', "`"$folder`"", '-part', $Part, '-screen-fullscreen', '0', '-screen-width', $width, '-screen-height', $height, '-logFile', "`"$root/Logs/smoke-$Part.log`"") + $extra)
+    $game = Start-Process $Exe -PassThru -ArgumentList (@('-smoke', "`"$folder`"", '-part', $Part, '-screen-fullscreen', '0', '-screen-width', $width, '-screen-height', $height, '-logFile', "`"$root/Logs/smoke-$Part.log`"") + $extra)
+    if ($Photo) { Hide-Window $game }
+    $game
 }
 
 function Wait-Part([string]$Part, $Game) {

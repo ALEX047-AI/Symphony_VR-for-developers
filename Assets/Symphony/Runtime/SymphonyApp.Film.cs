@@ -36,6 +36,8 @@ namespace SymphonyVR.Runtime
             Profile.Wardrobe.Premium = true;
             Profile.Wardrobe.Buy(Shop.Find("band", band));
             Profile.Wardrobe.Equip(Shop.Find("band", band));
+            ApplySettings();
+            QualitySettings.vSyncCount = 0;
             Stage.KeepSharp = true;
             Time.captureFramerate = FilmRate;
             Audio.Film = true;

@@ -182,8 +182,10 @@ namespace SymphonyVR.Runtime
                 BeatmapNote n = map.Notes[nextCall];
                 session.Submit(new GameAction(n.Time + map.TimingOffset, n.Instrument, "program", n.Velocity));
                 Stage.Flash(n.Instrument, n.Velocity);
+                if (Hands.HeadsetActive && !current.ShowNotes) Stage.FlashRival(n.Instrument);
             }
             session.Update(time);
+            if (!current.ShowNotes) Stage.MoveRival(watchedMotion, time);
             Stage.ShowNotes(current.ShowNotes ? session.Engine : null, shown);
             Stage.Cheer = (float)CrowdMood.Of(session.Engine.Combo);
             Stage.ShowBeat(Math.Max(0, beat), map.BeatsPerBar, time >= 0 && time < map.Duration);

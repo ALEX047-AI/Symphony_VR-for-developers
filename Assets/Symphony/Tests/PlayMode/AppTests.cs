@@ -75,8 +75,8 @@ namespace SymphonyVR.PlayTests
                 app.Stage.ShowBeat(1.5, 4, true);
                 yield return null;
                 int objects = app.Stage.GetComponentsInChildren<MeshRenderer>().Length;
-                // Вместе с нотами, вспышками ударов и подвижными руками людей. На арене 113.
-                Assert.IsTrue(objects < 125, venue + ": слишком много отдельных объектов, " + objects);
+                // Вместе с нотами, вспышками ударов и подвижными руками людей. На арене 131: руки музыкантов движутся отдельно.
+                Assert.IsTrue(objects < 140, venue + ": слишком много отдельных объектов, " + objects);
             }
         }
 

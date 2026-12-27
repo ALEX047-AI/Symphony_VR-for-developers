@@ -122,6 +122,15 @@ namespace SymphonyVR.Runtime
             watchedMotion = new DrummerMotion(Stage.RivalPads, played);
         }
 
+        /// <summary>В концерте для слушателя за установкой сидит исполнитель.</summary>
+        private void PrepareDrummer(Beatmap map)
+        {
+            Gear drums = Profile.Wardrobe.Equipped("drums");
+            if (Hands.HeadsetActive) Stage.ShowRival(0, drums, Stage.Instrument);
+            else Stage.ShowPerformer(0, drums);
+            watchedMotion = new DrummerMotion(Stage.RivalPads, map.Notes.Select(n => new GameAction(n.Time + map.TimingOffset, n.Instrument, "program", n.Velocity)).ToList());
+        }
+
         private void UpdateWatching()
         {
             Beatmap map = current.Track.Map;

@@ -396,6 +396,7 @@ namespace SymphonyVR.Runtime
             if (!Listening) session.Engine.NoteMissed += i => { if (Profile.Judgements) Screen.ShowJudgement(Text["grade.Miss"], new Color(0.6f, 0.62f, 0.7f)); };
             rival = null;
             if (current.Watch != null) PrepareWatching();
+            else if (current.Listen && !current.ShowNotes) PrepareDrummer(track.Map);
             else if (current.Rival == SelfRival)
             {
                 Replay best = Replays.Find(track.Map);
