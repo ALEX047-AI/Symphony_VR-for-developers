@@ -91,9 +91,11 @@ namespace SymphonyVR.Tests
         public void Lessons_CoverChaptersAndEveryDrum()
         {
             IReadOnlyList<Lesson> lessons = Lesson.All();
-            Assert.AreEqual("start,groove,fills,styles", string.Join(",", lessons.Select(l => l.Chapter).Distinct()));
+            Assert.AreEqual("start,groove,fills,styles,melody", string.Join(",", lessons.Select(l => l.Chapter).Distinct()));
             Assert.AreEqual(lessons.Count, lessons.Select(l => l.Id).Distinct().Count());
-            Assert.AreEqual(7, lessons.SelectMany(l => l.Track.Map.Notes).Select(n => n.Instrument).Distinct().Count());
+            // Школа проводит через каждый барабан, каждый брусок и каждую литавру.
+            var used = new HashSet<string>(lessons.SelectMany(l => l.Track.Map.Notes).Select(n => n.Instrument));
+            foreach (string id in Melodic.Profiles.SelectMany(Melodic.Lanes)) Assert.IsTrue(used.Contains(id), id);
         }
     }
 }

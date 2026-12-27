@@ -113,9 +113,14 @@ namespace SymphonyVR.Core
         public bool IsFinished => Players.All(p => p.IsFinished);
         public int Score => Players.Sum(p => p.Engine.Score);
 
+        private readonly IReadOnlyList<string>[] parts;
+
         public DuoSession(Beatmap map, double latencyMs = 0)
         {
-            Players = Parts.Select(part =>
+            // Барабаны делятся по инструментам, маримба и литавры — на левую и правую половину.
+            IReadOnlyList<string> lanes = Melodic.Lanes(map.InstrumentProfile);
+            parts = Melodic.IsMelodic(map.InstrumentProfile) ? new IReadOnlyList<string>[] { lanes.Take(lanes.Count / 2).ToArray(), lanes.Skip(lanes.Count / 2).ToArray() } : Parts;
+            Players = parts.Select(part =>
             {
                 Beatmap own = MapTools.Copy(map);
                 own.Notes.RemoveAll(n => !part.Contains(n.Instrument));
@@ -124,7 +129,7 @@ namespace SymphonyVR.Core
         }
 
         public static int PlayerOf(string instrument) => Parts[0].Contains(instrument) ? 0 : 1;
-        public void Submit(GameAction action) => Players[PlayerOf(action.Instrument)].Submit(action);
+        public void Submit(GameAction action) => Players[parts[0].Contains(action.Instrument) ? 0 : 1].Submit(action);
         public void Update(double time) { foreach (GameSession p in Players) p.Update(time); }
         public SessionReport[] Finish() => Players.Select(p => p.Finish()).ToArray();
     }

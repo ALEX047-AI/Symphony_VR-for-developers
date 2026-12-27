@@ -13,7 +13,7 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|look|input. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|melody|bars|look|input. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Часть input шлёт настоящие нажатия Windows: только она замечает, что сборка не слышит клавиатуру и мышь.
@@ -22,7 +22,7 @@ namespace SymphonyVR.Runtime
     public sealed class SmokeTest : MonoBehaviour
     {
         private const double KeyHold = 0.04;
-        private static readonly Key[] DrumKeys = { Key.A, Key.S, Key.D, Key.F, Key.G, Key.H, Key.J };
+        private static readonly Key[] DrumKeys = { Key.A, Key.S, Key.D, Key.F, Key.G, Key.H, Key.J, Key.K };
         private readonly Dictionary<Key, double> held = new Dictionary<Key, double>();
         private readonly List<string> errors = new List<string>();
         private readonly List<float> frames = new List<float>();
@@ -70,6 +70,8 @@ namespace SymphonyVR.Runtime
             if (part == "create") { yield return Create(); Finish(); yield break; }
             if (part == "input") { yield return RealInput(); Finish(); yield break; }
             if (part == "headset") { yield return InHeadset(); Finish(); yield break; }
+            if (part == "melody") { yield return Melody(); Finish(); yield break; }
+            if (part == "bars") { yield return Bars(); Finish(); yield break; }
             if (part == "look") { yield return Look(); Finish(); yield break; }
             yield return Shot("01-menu");
             yield return Choose("menu.play");
@@ -376,6 +378,81 @@ namespace SymphonyVR.Runtime
             yield return Shot("55-check");
         }
 
+        /// <summary>Маримба, колокольчики и литавры: партия песни; в части bars — соперник, урок и свободная игра с записью.</summary>
+        private IEnumerator Melody()
+        {
+            foreach (string profile in Melodic.Profiles.Skip(1))
+            {
+                app.ShowMain();
+                yield return Choose("menu.play");
+                for (int i = 0; i < 10; i++) yield return Tap(Key.DownArrow, 0.02f); // «Ода к радости»
+                yield return Tap(Key.Enter);
+                yield return Tap(Key.DownArrow);
+                yield return Tap(Key.RightArrow);
+                Check(app.Stage.Instrument == profile && app.Stage.Pads.Count == Melodic.Lanes(profile).Count, "На сцене другой инструмент: " + app.Stage.Instrument);
+                yield return Shot("60-" + profile + "-song");
+                yield return Tap(Key.UpArrow);
+                yield return Tap(Key.Enter);
+                yield return WaitFor(() => app.IsPlaying, 20);
+                int before = app.Audio.DrumEvents;
+                yield return Play(false, 13);
+                yield return Shot("61-" + profile + "-game");
+                Check(app.CurrentMap.InstrumentProfile == profile && app.Audio.DrumEvents - before >= 8, "Партия не звучит: " + profile);
+                if (profile == Melodic.Bells)
+                {
+                    yield return Play(false);
+                    yield return WaitFor(() => app.LastReport != null, 10);
+                    Check(app.LastReport != null && app.LastReport.Miss <= app.CurrentMap.Notes.Count * 0.03, "Партия сыграна с пропусками.");
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    yield return Shot("62-result");
+                    continue;
+                }
+                yield return Tap(Key.Escape);
+                yield return Choose("pause.exit");
+            }
+            app.ShowMain();
+            Check(app.Stage.Instrument == Melodic.Kit, "В меню не вернулись барабаны.");
+        }
+
+        private IEnumerator Bars()
+        {
+            app.Profile.Instrument = Melodic.Timpani;
+            app.ShowMain();
+            yield return Choose("menu.rival");
+            yield return Choose("level.virtuoso");
+            yield return Tap(Key.Enter);
+            yield return Tap(Key.Enter);
+            yield return WaitFor(() => app.IsPlaying, 20);
+            yield return Play(false, 9);
+            yield return Shot("63-rival");
+            yield return Tap(Key.Escape);
+            yield return Choose("pause.exit");
+            app.ShowMain();
+            Check(app.Stage.Instrument == Melodic.Kit, "В меню не вернулись барабаны.");
+            yield return Choose("menu.training");
+            yield return Choose("chapter.melody");
+            yield return Shot("64-lessons");
+            yield return Choose("lesson.twinkle");
+            yield return Tap(Key.Enter);
+            yield return WaitFor(() => app.IsPlaying, 10);
+            yield return Play(false);
+            yield return WaitFor(() => app.LastReport != null, 10);
+            Check(app.Profile.Lessons.Contains("twinkle"), "Урок на маримбе не зачтён.");
+            Check(app.LastReport == null || app.LastReport.ExtraHits == 0, "Лишние удары на маримбе.");
+            app.ShowMain();
+            yield return Choose("menu.free");
+            yield return Tap(Key.Escape);
+            yield return Tap(Key.DownArrow);
+            while (app.Stage.Instrument != Melodic.Marimba) yield return Tap(Key.RightArrow);
+            yield return Choose("free.record");
+            yield return new WaitForSecondsRealtime(5.2f);
+            foreach (Key key in DrumKeys) yield return Tap(key);
+            yield return Shot("65-free");
+            yield return Tap(Key.Escape);
+            yield return Choose("free.save");
+            Check(app.Library.Load().Any(t => t.Map.InstrumentProfile == Melodic.Marimba && t.Map.Notes.Count == 8), "Запись на маримбе не стала картой.");
+        }
+
         private IEnumerator Create()
         {
             yield return Choose("menu.training");
@@ -413,7 +490,7 @@ namespace SymphonyVR.Runtime
             yield return Tap(Key.Escape);
             yield return Choose("free.record");
             yield return new WaitForSecondsRealtime(5.2f);
-            foreach (Key key in DrumKeys) yield return Tap(key);
+            foreach (Key key in DrumKeys.Take(7)) yield return Tap(key);
             yield return Tap(Key.Escape);
             yield return Shot("10-free-menu");
             yield return Choose("free.save");
@@ -545,7 +622,7 @@ namespace SymphonyVR.Runtime
             double nextShot = 6;
             if (!app.IsPlaying) yield break;
             IReadOnlyList<BeatmapNote> notes = app.CurrentMap.Notes;
-            int next = 0;
+            int next = notes.Count(n => n.Time < app.Audio.Clock.Position); // продолжение не повторяет сыгранное
             bool shot = false, paused = false;
             double worstSync = 0;
             while (app.IsPlaying && app.Audio.Clock.Position < until)
@@ -556,7 +633,7 @@ namespace SymphonyVR.Runtime
                 foreach (Key key in held.Where(k => k.Value <= now).Select(k => k.Key).ToList()) { held.Remove(key); changed = true; }
                 for (; next < notes.Count && notes[next].Time <= now; next++)
                 {
-                    held[DrumKeys[InstrumentIds.IndexOf(notes[next].Instrument)]] = now + KeyHold;
+                    held[DrumKeys[Melodic.LaneOf(notes[next].Instrument)]] = now + KeyHold;
                     changed = true;
                 }
                 if (changed) Send();
@@ -606,7 +683,7 @@ namespace SymphonyVR.Runtime
         private readonly HashSet<Key> down = new HashSet<Key>();
         private static readonly Dictionary<Key, byte> Codes = new Dictionary<Key, byte>
         {
-            [Key.A] = 0x41, [Key.S] = 0x53, [Key.D] = 0x44, [Key.F] = 0x46, [Key.G] = 0x47, [Key.H] = 0x48, [Key.J] = 0x4A, [Key.Enter] = 0x0D, [Key.Escape] = 0x1B, [Key.Space] = 0x20, [Key.Backspace] = 0x08,
+            [Key.A] = 0x41, [Key.S] = 0x53, [Key.D] = 0x44, [Key.F] = 0x46, [Key.G] = 0x47, [Key.H] = 0x48, [Key.J] = 0x4A, [Key.K] = 0x4B, [Key.Enter] = 0x0D, [Key.Escape] = 0x1B, [Key.Space] = 0x20, [Key.Backspace] = 0x08,
             [Key.UpArrow] = 0x26, [Key.DownArrow] = 0x28, [Key.LeftArrow] = 0x25, [Key.RightArrow] = 0x27, [Key.Digit4] = 0x34, [Key.Digit2] = 0x32, [Key.F11] = 0x7A
         };
 
@@ -702,7 +779,7 @@ namespace SymphonyVR.Runtime
             yield return Point(app.Screen.RowPoint(free), true);
             Check(!app.Screen.MenuVisible, "Щелчок не открыл свободную игру.");
             strikes.Clear();
-            foreach (Key key in DrumKeys) yield return Tap(key, 0.05f);
+            foreach (Key key in DrumKeys.Take(7)) yield return Tap(key, 0.05f);
             Check(strikes.SequenceEqual(InstrumentIds.All.Select(id => "keyboard:" + id)), "Клавиши барабанов: " + string.Join(", ", strikes));
             strikes.Clear();
             foreach (StrikePad pad in app.Stage.Pads) yield return Point(app.View.WorldToScreenPoint(pad.Center.ToUnity()), true);

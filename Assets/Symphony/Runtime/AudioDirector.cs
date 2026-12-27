@@ -241,6 +241,26 @@ namespace SymphonyVR.Runtime
             Play(clip, position, DrumVolume * gain * Mathf.Lerp(0.35f, 1f, (float)velocity));
         }
 
+        /// <summary>Удар по настроенному бруску или литавре.</summary>
+        public void PlayTuned(string profile, int midi, Vector3 position, double velocity, float gain = 1) =>
+            Play(Tuned(profile, midi), position, DrumVolume * gain * Mathf.Lerp(0.3f, 0.95f, (float)velocity));
+
+        private AudioClip Tuned(string profile, int midi)
+        {
+            string key = profile + "/" + midi;
+            if (!tones.TryGetValue(key, out AudioClip clip)) tones[key] = clip = CreateClip(key, Melodic.Tone(profile, midi));
+            return clip;
+        }
+
+        /// <summary>Готовит ноты до начала игры: синтез идёт в фоне, поэтому первый удар не задерживает кадр.</summary>
+        public IEnumerator PrepareTuned(string profile, IEnumerable<int> pitches)
+        {
+            List<int> missing = pitches.Distinct().Where(p => !tones.ContainsKey(profile + "/" + p)).ToList();
+            Task<List<float[]>> task = Task.Run(() => missing.Select(p => Melodic.Tone(profile, p)).ToList());
+            while (!task.IsCompleted) yield return null;
+            for (int i = 0; i < missing.Count; i++) tones[profile + "/" + missing[i]] = CreateClip("tuned", task.Result[i]);
+        }
+
         private void Play(AudioClip clip, Vector3 position, float volume)
         {
             AudioSource voice = voices[nextVoice];

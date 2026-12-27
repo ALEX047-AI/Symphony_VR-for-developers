@@ -141,11 +141,32 @@ namespace SymphonyVR.Runtime
                 Application.targetFrameRate = Profile.FrameLimit == 0 ? -1 : Profile.FrameLimit;
             }
             View.allowMSAA = !Profile.LowQuality;
-            Stage.Build(Profile, Hands.HeadsetActive);
+            BuildStage();
             Audio.SetVenue(Stage.VenueId);
             Audio.SetGear(Profile.Wardrobe.Equipped("drums"), Profile.Wardrobe.Equipped("cymbals"));
             ApplyView();
+        }
+
+        private void BuildStage()
+        {
+            Stage.Build(Profile, Hands.HeadsetActive);
             Hands.Build(View.transform, Stage.Pads, Stage.StickMaterial);
+            foreach (Transform stick in Hands.Sticks) Stage.SetMallet(stick, Stage.Instrument);
+        }
+
+        /// <summary>Ставит на сцену барабаны, маримбу, колокольчики или литавры.</summary>
+        private void SetInstrument(string profile)
+        {
+            if (Stage.Instrument == profile) return;
+            Stage.Instrument = Desktop.Instrument = profile;
+            BuildStage();
+        }
+
+        /// <summary>Звук удара: у бруска высоту подсказывает нота карты, которая сейчас на его дорожке.</summary>
+        private void Sound(string instrument, Vector3 place, double velocity, double songTime, float gain = 1)
+        {
+            if (InstrumentIds.IndexOf(instrument) >= 0) { Audio.PlayDrum(instrument, place, velocity, gain); return; }
+            Audio.PlayTuned(Stage.Instrument, Melodic.PitchAt(mode == Mode.Playing ? CurrentMap : null, instrument, songTime), place, velocity, gain);
         }
 
         private void Save()
@@ -174,7 +195,7 @@ namespace SymphonyVR.Runtime
             TurnView();
             bool striking = (mode == Mode.Playing && !Listening) || mode == Mode.Calibration || (mode == Mode.FreePlay && !Screen.MenuVisible) || Recorder.Performing;
             if (Recorder.Performing && Desktop.Clicked && Desktop.PadUnderPointer(View, Stage.Pads) is string pressed) OnStruck(pressed, Time.realtimeSinceStartupAsDouble, 0.8, "mouse");
-            Screen.ShowKeys(striking && Profile.KeyHints && !Hands.HeadsetActive && !Application.isMobilePlatform, View, Stage.Pads, Desktop.KeyName);
+            Screen.ShowKeys(striking && Profile.KeyHints && !Hands.HeadsetActive && !Application.isMobilePlatform, View, Stage.Pads, Desktop.KeyOf);
             if (Desktop.Rebinding || Desktop.Typing || mode == Mode.Diagnostics || mode == Mode.Pattern || mode == Mode.Recorder || (mode == Mode.Studio && !Screen.MenuVisible)) return;
 
             bool overMenu = Screen.PointerTick(Desktop.Pointer, Desktop.Clicked && mode != Mode.Loading, Desktop.Wheel);
@@ -241,7 +262,7 @@ namespace SymphonyVR.Runtime
                 {
                     rival.Submit(a);
                     Vector3 place = Stage.FlashRival(a.Instrument);
-                    if (Profile.RivalVolume > 0) Audio.PlayDrum(a.Instrument, place, a.Velocity, (float)Profile.RivalVolume);
+                    if (Profile.RivalVolume > 0) Sound(a.Instrument, place, a.Velocity, time, (float)Profile.RivalVolume);
                 }
                 rival.Update(time);
                 Stage.MoveRival(rivalMotion, time);
@@ -258,8 +279,9 @@ namespace SymphonyVR.Runtime
         {
             if (mode == Mode.Paused || mode == Mode.Loading || Desktop.Typing || (mode == Mode.Playing && Listening) || (mode == Mode.Studio && Screen.MenuVisible)) return;
             if (mode == Mode.Recorder) { Recorder.Strike(instrument, Audio.SongTimeAt(realTime), velocity); return; }
-            StrikePad pad = Stage.Pads.First(p => p.Instrument == instrument);
-            Audio.PlayDrum(instrument, pad.Center.ToUnity(), velocity);
+            StrikePad pad = Stage.Pads.FirstOrDefault(p => p.Instrument == instrument);
+            if (pad == null) return;
+            Sound(instrument, pad.Center.ToUnity(), velocity, Audio.SongTimeAt(realTime) - Profile.LatencyMs / 1000);
             Stage.Flash(instrument, velocity);
             if (mode == Mode.Playing)
             {
@@ -330,6 +352,8 @@ namespace SymphonyVR.Runtime
                 ShowInfo("error", problem, current.Exit);
                 yield break;
             }
+            SetInstrument(track.Map.InstrumentProfile);
+            if (Melodic.IsMelodic(track.Map.InstrumentProfile)) yield return Audio.PrepareTuned(track.Map.InstrumentProfile, track.Map.Notes.Select(n => n.Pitch).Concat(Stage.Pads.Select(p => Melodic.DefaultPitch(p.Instrument))));
             LastReport = null;
             tempo = track.Map.CreateTempoMap();
             session = new GameSession(track.Map, null, Listening ? 0 : Profile.LatencyMs);
@@ -355,7 +379,7 @@ namespace SymphonyVR.Runtime
                 List<GameAction> played = VirtualPlayer.Perform(track.Map, level, seed);
                 rivalInput = new RecordedInputProvider(played);
                 int outfit = Array.IndexOf(Rivals, current.Rival);
-                Stage.ShowRival(outfit, Shop.Find("drums", RivalKits[Math.Max(0, outfit) % RivalKits.Length]));
+                Stage.ShowRival(outfit, Shop.Find("drums", RivalKits[Math.Max(0, outfit) % RivalKits.Length]), Stage.Instrument);
                 rivalMotion = new DrummerMotion(Stage.RivalPads, played);
             }
             double lead = LeadIn;
@@ -435,7 +459,8 @@ namespace SymphonyVR.Runtime
                 (r.Perfect.ToString(), Text["grade.Perfect"]), (r.Good.ToString(), Text["grade.Good"]), (r.Miss.ToString(), Text["tile.miss"]), (r.ExtraHits.ToString(), Text["tile.extra"])
             };
             if (Stage.VenueId != "studio" && r.Accuracy >= 0.5) Audio.PlayApplause((float)r.Accuracy);
-            string text = Text.Format("results.timing", r.MeanErrorMs, r.StdDevMs) + "\n" + string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Text["instrument." + i.Instrument] + " " + i.Hits + "/" + i.Notes));
+            string text = Text.Format("results.timing", r.MeanErrorMs, r.StdDevMs) + "\n" + (Melodic.IsMelodic(Stage.Instrument) ? Text["results.bars"] + "  " + string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Melodic.LaneOf(i.Instrument) + 1 + ":\u00A0" + i.Hits + "/" + i.Notes))
+                : string.Join("   ", r.Instruments.Where(i => i.Notes > 0).Select(i => Text["instrument." + i.Instrument] + " " + i.Hits + "/" + i.Notes)));
             if (rival != null)
             {
                 int other = rival.Finish().Score;

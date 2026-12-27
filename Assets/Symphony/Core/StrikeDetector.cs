@@ -21,19 +21,33 @@ namespace SymphonyVR.Core
         internal bool IsFinite => Guard.IsFinite(X) && Guard.IsFinite(Y) && Guard.IsFinite(Z);
     }
 
-    /// <summary>Плоская круглая зона удара. Нормаль смотрит навстречу палочке.</summary>
+    /// <summary>Плоская зона удара: круг, а у бруска — круг, вытянутый вдоль него. Нормаль смотрит навстречу палочке.</summary>
     public sealed class StrikePad
     {
         public string Instrument { get; }
         public Vec3 Center { get; }
         public Vec3 Normal { get; }
         public double Radius { get; }
+        /// <summary>На сколько зона вытянута от центра в обе стороны по направлению взгляда; 0 — круг.</summary>
+        public double HalfLength { get; }
 
-        public StrikePad(string instrument, Vec3 center, Vec3 normal, double radius)
+        public StrikePad(string instrument, Vec3 center, Vec3 normal, double radius, double halfLength = 0)
         {
             Instrument = instrument ?? throw new ArgumentNullException(nameof(instrument));
             if (!(radius > 0)) throw new ArgumentOutOfRangeException(nameof(radius));
-            Center = center; Normal = normal.Normalized(); Radius = radius;
+            Center = center; Normal = normal.Normalized(); Radius = radius; HalfLength = Math.Max(0, halfLength);
+        }
+
+        /// <summary>Попадает ли точка плоскости в зону.</summary>
+        public bool Contains(Vec3 point)
+        {
+            Vec3 d = point - Center;
+            if (HalfLength > 0)
+            {
+                Vec3 along = ModelPart.Cross(ModelPart.Cross(Normal, new Vec3(0, 0, 1)).Normalized(), Normal);
+                d -= along * Math.Max(-HalfLength, Math.Min(HalfLength, d.Dot(along)));
+            }
+            return d.Length <= Radius;
         }
     }
 
@@ -114,7 +128,7 @@ namespace SymphonyVR.Core
                         Vec3 point = previous + (tip - previous) * t;
                         double hitTime = previousTime + dt * t;
                         double speed = (before - now) / dt;
-                        if ((point - pad.Center).Length <= pad.Radius)
+                        if (pad.Contains(point))
                         {
                             bool ready = armed[i] || before >= settings.RearmHeight;
                             if (speed < settings.MinSpeed || !ready || hitTime - lastStrike[i] < settings.Cooldown) RejectedTouches++;

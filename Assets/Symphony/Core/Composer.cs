@@ -137,7 +137,7 @@ namespace SymphonyVR.Core
         }
 
         /// <summary>Тема на два такта: ритм из готовых фигур, высота — плавный ход по пентатонике.</summary>
-        private static List<(double Beat, double Length, int Step)> Theme(SeededRandom random, int beats, bool swing)
+        internal static List<(double Beat, double Length, int Step)> Theme(SeededRandom random, int beats, bool swing)
         {
             var figures = beats == 3
                 ? new[] { new[] { 2.0, 1 }, new[] { 1.0, 1, 1 }, new[] { 1.5, 0.5, 1 }, new[] { 3.0 } }

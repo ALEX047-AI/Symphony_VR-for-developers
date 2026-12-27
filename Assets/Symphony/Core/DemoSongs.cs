@@ -183,19 +183,23 @@ namespace SymphonyVR.Core
         public float[] RenderBacking() => RenderBacking("");
 
         /// <param name="ensemble">Состав, чья партия добавляется; пустая строка — обычный аккомпанемент.</param>
-        public float[] RenderBacking(string ensemble)
+        public float[] RenderBacking(string ensemble) => RenderBacking(ensemble, melody, melody.Count > 0);
+
+        /// <param name="lead">Ноты мелодии, которые играет сопровождение.</param>
+        /// <param name="tuned">У композиции есть своя мелодия: готовые фразы стиля не нужны.</param>
+        private float[] RenderBacking(string ensemble, IReadOnlyList<MelodyNote> lead, bool tuned)
         {
             var band = new Band((int)Math.Ceiling(Map.Duration * SoundSynth.SampleRate));
             TempoMap tempo = Map.CreateTempoMap();
-            foreach (MelodyNote m in melody)
+            foreach (MelodyNote m in lead)
                 band.Play(m.Voice, tempo.BeatToTime(m.Beat), tempo.BeatToTime(m.Beat + m.Length) - tempo.BeatToTime(m.Beat), m.Note, m.Voice == Timbre.Flute || m.Voice == Timbre.Bell ? 0.24 : m.Voice == Timbre.Steel || m.Voice == Timbre.Nylon ? 0.26 : 0.2);
-            for (int i = 0; i < chords.Count; i++) RenderChord(band, tempo, chords[i], i);
+            for (int i = 0; i < chords.Count; i++) RenderChord(band, tempo, chords[i], i, tuned);
             RenderEnsemble(band, tempo, ensemble);
             double room = style == BackingStyle.Orchestra ? 0.6 : style == BackingStyle.Synth || style == BackingStyle.Piano || style == BackingStyle.Lofi ? 0.35 : style == BackingStyle.Funk ? 0.12 : 0.22;
             return SoundSynth.Normalize(band.Mix(room, style == BackingStyle.Rock ? 5 : 0), 0.7f);
         }
 
-        private void RenderChord(Band band, TempoMap tempo, Chord c, int index)
+        private void RenderChord(Band band, TempoMap tempo, Chord c, int index, bool tuned)
         {
             int root = c.Root, third = c.Minor ? 3 : 4, beats = Math.Max(1, (int)Math.Round(c.Length)), bar = (int)Math.Floor(c.Beat / Map.BeatsPerBar + 1e-6);
             bool last = c.Beat >= tempo.TimeToBeat(Map.Duration) - Map.BeatsPerBar - 1e-3; // в последнем такте звучит только аккорд
@@ -231,14 +235,14 @@ namespace SymphonyVR.Core
                     });
                     for (int e = 0; e < beats * 2; e++) Play(Timbre.Bass, e / 2.0, 0.45, root - (root > 40 ? 12 : 0), 0.2);
                     int[] lick = { 24, 24 + third, 29, 31 };
-                    for (int i = 0; melody.Count == 0 && bar % 4 == 3 && beats >= 4 && i < 4; i++) Play(Timbre.Lead, beats - 2 + i / 2.0, 0.5, root + lick[i], 0.16);
+                    for (int i = 0; !tuned && bar % 4 == 3 && beats >= 4 && i < 4; i++) Play(Timbre.Lead, beats - 2 + i / 2.0, 0.5, root + lick[i], 0.16);
                     break;
                 case BackingStyle.Jazz: // шагающий бас и септаккорды на слабых триолях
                     int[] walk = { 0, third, 7, 9 };
                     for (int b = 0; b < beats; b++) Play(Timbre.Bass, b, 0.9, root + walk[(b + bar) % 2 == 0 ? b % 4 : (4 - b % 4) % 4], 0.34);
                     foreach (double beat in new[] { 2.0 / 3, 2 + 2.0 / 3 })
                         if (beat < c.Length) foreach (int note in new[] { 12 + third, 19, c.Minor ? 22 : 23, 26 }) Play(Timbre.Piano, beat, 0.45, root + note, 0.1);
-                    for (int i = 0; melody.Count == 0 && bar % 2 == 1 && i < 3; i++) Play(Timbre.Piano, 1 + i, 0.6, root + new[] { 31, 29, 24 + third }[i], 0.15);
+                    for (int i = 0; !tuned && bar % 2 == 1 && i < 3; i++) Play(Timbre.Piano, 1 + i, 0.6, root + new[] { 31, 29, 24 + third }[i], 0.15);
                     break;
                 case BackingStyle.Folk: // бас на сильную, аккорд на слабую и тремоло струн
                     for (int b = 0; b < beats; b++)
@@ -258,18 +262,18 @@ namespace SymphonyVR.Core
                     foreach (double b in new[] { 0, 1, 1.5, 2.5, 3.5 })
                         if (b < c.Length) foreach (int note in new[] { 12 + third, 19, c.Minor ? 22 : 23 }) Play(Timbre.Nylon, b, 0.42, root + note, 0.12);
                     int[] breeze = { 26, 24, 19, 21, 24 };
-                    for (int i = 0; melody.Count == 0 && bar % 2 == 0 && i < 5; i++) Play(Timbre.Flute, new[] { 0, 0.5, 1, 2, 2.5 }[i], i == 4 ? 1.4 : 0.45, root + breeze[i] + (i == 0 && c.Minor ? 1 : 0), 0.15);
+                    for (int i = 0; !tuned && bar % 2 == 0 && i < 5; i++) Play(Timbre.Flute, new[] { 0, 0.5, 1, 2, 2.5 }[i], i == 4 ? 1.4 : 0.45, root + breeze[i] + (i == 0 && c.Minor ? 1 : 0), 0.15);
                     break;
                 case BackingStyle.Funk:
                     foreach ((double at, int step) in new[] { (0.0, 0), (0.75, 0), (1.5, 12), (2.0, 0), (2.5, 7), (3.25, 10), (3.5, 12) }) if (at < c.Length) Play(Timbre.Bass, at, 0.22, root + step, 0.38);
                     foreach (double at in new[] { 0.5, 1.25, 1.75, 2.25, 3.0, 3.75 }) if (at < c.Length) foreach (int note in new[] { 12 + third, 19, 22 }) Play(Timbre.Steel, at, 0.12, root + note, 0.12);
-                    if (melody.Count == 0 && bar % 2 == 1) foreach (double at in new[] { 1.5, 1.75, 3.0 }) foreach (int note in new[] { 24, 24 + third, 31 }) Play(Timbre.Brass, at, 0.2, root + note, 0.11);
+                    if (!tuned && bar % 2 == 1) foreach (double at in new[] { 1.5, 1.75, 3.0 }) foreach (int note in new[] { 24, 24 + third, 31 }) Play(Timbre.Brass, at, 0.2, root + note, 0.11);
                     break;
                 case BackingStyle.Lofi:
                     foreach (int note in new[] { 12, 12 + third, 19, c.Minor ? 22 : 23 }) { Play(Timbre.SoftPiano, 0, c.Length * 0.55, root + note, 0.12); if (c.Length >= 3) Play(Timbre.SoftPiano, 2.5, 1.3, root + note, 0.08); }
                     Play(Timbre.Bass, 0, 1.4, root, 0.3);
                     if (c.Length >= 3) Play(Timbre.Bass, 2.5, 1.2, root + 7, 0.24);
-                    for (int i = 0; melody.Count == 0 && bar % 2 == 0 && i < 3; i++) Play(Timbre.Bell, 1 + i * 0.75, 0.9, root + new[] { 31, 29, 24 + third }[i] - (i == 1 && !c.Minor ? 1 : 0), 0.08);
+                    for (int i = 0; !tuned && bar % 2 == 0 && i < 3; i++) Play(Timbre.Bell, 1 + i * 0.75, 0.9, root + new[] { 31, 29, 24 + third }[i] - (i == 1 && !c.Minor ? 1 : 0), 0.08);
                     break;
                 default: // струнные с медленной атакой, контрабас, арфа и мелодия
                     foreach (int note in new[] { root + 12, root + 12 + third, root + 19, root + 24 }) Play(Timbre.Strings, 0, c.Length, note, 0.075);
@@ -277,7 +281,7 @@ namespace SymphonyVR.Core
                     int[] harp = { 12, 19, 24, 24 + third };
                     for (int e = 0; e < beats * 2; e++) Play(Timbre.Harp, e / 2.0, 0.9, root + harp[e % 4], 0.12);
                     int[] song = bar % 2 == 0 ? new[] { 31, 24 + third, 24 } : new[] { 24, 24 + third, 31 };
-                    for (int i = 0; melody.Count == 0 && i < 3; i++) Play(Timbre.Flute, i * c.Length / 3.0, c.Length / 3.0, root + song[i], 0.17);
+                    for (int i = 0; !tuned && i < 3; i++) Play(Timbre.Flute, i * c.Length / 3.0, c.Length / 3.0, root + song[i], 0.17);
                     break;
             }
         }

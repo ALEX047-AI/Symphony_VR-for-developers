@@ -15,6 +15,9 @@ namespace SymphonyVR.Runtime
         // Те же клавиши, но слева направо по барабанам на экране: хай-хэт, крэш, малый, том, бас, райд, напольный том.
         private static readonly string[] KeysInOrder = { "g", "d", "a", "f", "s", "j", "h" };
         private static readonly string[] Pads = { "buttonSouth", "buttonWest", "leftShoulder", "buttonEast", "rightShoulder", "rightTrigger", "leftTrigger" };
+        // Бруски и литавры идут слева направо, как клавиши среднего ряда.
+        private static readonly string[] LaneKeys = { "a", "s", "d", "f", "g", "h", "j", "k" };
+        private static readonly string[] LanePads = { "leftTrigger", "leftShoulder", "dpad/left", "dpad/right", "buttonWest", "buttonEast", "rightShoulder", "rightTrigger" };
         private readonly List<InputAction> drumActions = new List<InputAction>();
         private InputActionMap map;
         private InputAction up, down, left, right, confirm, accept, back;
@@ -67,12 +70,16 @@ namespace SymphonyVR.Runtime
                 InputAction action = map.AddAction(id, InputActionType.Button);
                 action.AddBinding("<Keyboard>/" + Keys[i]);
                 action.AddBinding("<Gamepad>/" + Pads[i]);
-                action.started += c =>
-                {
-                    if (Typing || (Keyboard.current != null && Keyboard.current.ctrlKey.isPressed)) return;
-                    Struck?.Invoke(id, c.time, c.control.device is Gamepad ? "gamepad" : "keyboard");
-                };
+                action.started += c => Strike(Melodic.IsMelodic(Instrument) ? null : id, c);
                 drumActions.Add(action);
+            }
+            for (int i = 0; i < LaneKeys.Length; i++)
+            {
+                int lane = i;
+                InputAction action = map.AddAction("lane" + i, InputActionType.Button);
+                action.AddBinding("<Keyboard>/" + LaneKeys[i]);
+                action.AddBinding("<Gamepad>/" + LanePads[i]);
+                action.started += c => Strike(Melodic.IsMelodic(Instrument) && lane < Melodic.Lanes(Instrument).Count ? Melodic.Lanes(Instrument)[lane] : null, c);
             }
             up = Button("up", "<Keyboard>/upArrow", "<Gamepad>/dpad/up");
             down = Button("down", "<Keyboard>/downArrow", "<Gamepad>/dpad/down");
@@ -84,6 +91,15 @@ namespace SymphonyVR.Runtime
             string saved = SymphonyApp.SmokeFolder == null ? PlayerPrefs.GetString(BindingsKey, "") : "";
             if (saved.Length > 0) map.LoadBindingOverridesFromJson(saved);
             map.Enable();
+        }
+
+        /// <summary>На чём играют: одни и те же клавиши означают барабаны или бруски.</summary>
+        public string Instrument { get; set; } = Melodic.Kit;
+
+        private void Strike(string id, InputAction.CallbackContext c)
+        {
+            if (id == null || Typing || (Keyboard.current != null && Keyboard.current.ctrlKey.isPressed)) return;
+            Struck?.Invoke(id, c.time, c.control.device is Gamepad ? "gamepad" : "keyboard");
         }
 
         private InputAction Button(string label, params string[] bindings)
@@ -128,6 +144,9 @@ namespace SymphonyVR.Runtime
             return key.Length == 1 ? key.ToUpperInvariant() : drumActions[instrument].GetBindingDisplayString(0);
         }
 
+        /// <summary>Клавиша барабана, бруска или литавры.</summary>
+        public string KeyOf(string instrument) => InstrumentIds.IndexOf(instrument) is int i && i >= 0 ? KeyName(i) : LaneKeys[Melodic.LaneOf(instrument)].ToUpperInvariant();
+
         public bool InOrder => drumActions.Select(a => a.bindings[0].effectivePath).SequenceEqual(KeysInOrder.Select(k => "<Keyboard>/" + k));
 
         /// <summary>Готовые раскладки: обычная или слева направо, как стоят барабаны.</summary>
@@ -167,7 +186,7 @@ namespace SymphonyVR.Runtime
             {
                 var plane = new Plane(pad.Normal.ToUnity(), pad.Center.ToUnity());
                 if (!plane.Raycast(ray, out float distance) || distance >= nearest) continue;
-                if (Vector3.Distance(ray.GetPoint(distance), pad.Center.ToUnity()) > pad.Radius) continue;
+                if (!pad.Contains(ray.GetPoint(distance).ToCore())) continue;
                 nearest = distance;
                 best = pad.Instrument;
             }

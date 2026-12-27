@@ -86,7 +86,7 @@ namespace SymphonyVR.Core
             return sum / 6;
         }
 
-        private static float[] Render(double seconds, ulong seed, Func<double, double, double> voice)
+        internal static float[] Render(double seconds, ulong seed, Func<double, double, double> voice)
         {
             var random = new SeededRandom(seed);
             var data = new float[(int)(seconds * SampleRate)];

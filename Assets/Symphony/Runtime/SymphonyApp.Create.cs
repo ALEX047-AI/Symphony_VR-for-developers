@@ -25,8 +25,16 @@ namespace SymphonyVR.Runtime
         private void StartFreePlay()
         {
             mode = Mode.FreePlay;
+            SetFreeInstrument(Profile.Instrument);
             RestartMetronome();
             HideFreeMenu();
+        }
+
+        private void SetFreeInstrument(string profile)
+        {
+            Profile.Instrument = profile;
+            SetInstrument(profile);
+            if (Melodic.IsMelodic(profile)) StartCoroutine(Audio.PrepareTuned(profile, Melodic.Lanes(profile).Select(Melodic.DefaultPitch)));
         }
 
         private void RestartMetronome()
@@ -55,12 +63,13 @@ namespace SymphonyVR.Runtime
             var items = new List<MenuItem>
             {
                 Item("free.resume", goBack),
+                Choice(() => Text.Format("song.instrument", Text["profile." + Profile.Instrument]), side => { SetFreeInstrument(Turn(Melodic.Profiles, Profile.Instrument, side)); take = null; Save(); ShowFreeMenu(); }),
                 Choice(() => Text.Format("free.metronome", Text[metronome ? "on" : "off"]), side => { metronome = !metronome; if (double.IsNaN(playTakeUntil)) Audio.MusicMuted = !metronome; ShowFreeMenu(); }),
                 Choice(() => Text.Format("free.tempo", freeBpm), side => { freeBpm = Math.Max(40, Math.Min(220, freeBpm + side * 5)); RestartMetronome(); ShowFreeMenu(); }),
                 Item("free.record", () =>
                 {
                     if (!double.IsNaN(playTakeUntil)) RestartMetronome();
-                    take = new FreeRecorder();
+                    take = new FreeRecorder { Profile = Stage.Instrument };
                     takeNumber++;
                     recordFrom = (Math.Floor(Math.Max(0, Audio.Clock.Position) / Bar) + 2) * Bar; // остаток такта и ещё такт на подготовку
                     HideFreeMenu();
@@ -109,7 +118,7 @@ namespace SymphonyVR.Runtime
             if (TakeRunning && time - recordFrom > MaxTake) { ShowFreeMenu(); return; }
             Stage.ShowBeat(Math.Max(0, time) * freeBpm / 60, 4, true);
             string state = !TakeRunning ? Text.Format("free.state", freeBpm) : time < recordFrom ? Text.Format("free.wait", Math.Ceiling((recordFrom - time) * freeBpm / 60)) : Text.Format("free.recording", time - recordFrom, take.Actions.Count);
-            Screen.ShowScore(Screen.MenuVisible ? "" : state + "\n" + string.Join("\n", InstrumentIds.All.Select((id, i) => Desktop.KeyName(i) + " — " + Text["instrument." + id])));
+            Screen.ShowScore(Screen.MenuVisible ? "" : state + "\n" + string.Join("\n", (Melodic.IsMelodic(Stage.Instrument) ? new[] { Text["profile." + Stage.Instrument] + ": " + string.Join(" ", Melodic.Lanes(Stage.Instrument).Select(Desktop.KeyOf)) } : InstrumentIds.All.Select((id, i) => Desktop.KeyName(i) + " — " + Text["instrument." + id]))));
         }
 
         // ---------- Редактор карт ----------

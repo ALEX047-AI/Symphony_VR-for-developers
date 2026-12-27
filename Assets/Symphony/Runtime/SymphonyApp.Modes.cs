@@ -49,6 +49,7 @@ namespace SymphonyVR.Runtime
             StopTrying();
             CloseNet();
             RestoreVenue();
+            SetInstrument(Melodic.Kit);
             goBack = null;
             var items = new List<MenuItem>
             {
@@ -127,6 +128,9 @@ namespace SymphonyVR.Runtime
         {
             Track found = library.FirstOrDefault(t => t.Map.TrackId == trackId);
             if (found != null) return found.Map.Title;
+            int part = trackId.IndexOf('~'); // партия маримбы, колокольчиков или литавр
+            string[] tail = part < 0 ? new string[0] : trackId.Substring(part + 1).Split('-');
+            if (tail.Length == 2 && Melodic.IsMelodic(tail[0])) return TitleOf(trackId.Substring(0, part)) + " (" + Text["profile." + tail[0]].ToLowerInvariant() + ", " + Text["difficulty." + tail[1]] + ")";
             foreach (string d in MapTools.Difficulties)
                 if (trackId.EndsWith("-" + d) && library.FirstOrDefault(t => t.Map.TrackId + "-" + d == trackId) is Track t2) return t2.Map.Title + " (" + Text["difficulty." + d] + ")";
             return Composer.FromId(trackId)?.Map.Title ?? trackId;
@@ -185,13 +189,14 @@ namespace SymphonyVR.Runtime
         }
 
         /// <summary>Выбранная сложность: у готовых композиций она аранжируется, у карт игрока — авторская.</summary>
-        private Track Variant(Track track) => track.Demo == null ? track : Track.From(track.Demo, difficulty);
+        private Track Variant(Track track) => track.Demo == null ? track : Track.From(track.Demo, difficulty, Profile.Instrument);
 
         private void ShowSong(Track track, int select = -1)
         {
             ClearStage();
             goBack = ShowSongs;
             Beatmap map = Variant(track).Map;
+            SetInstrument(map.InstrumentProfile);
             bool user = track.Demo == null, favorite = Profile.Favorites.Contains(track.Map.TrackId);
             string text = Text.Format("song.body", map.Artist.Length == 0 ? "—" : map.Artist, string.Join(", ", map.Tags.Select(Genre)), Math.Round(map.Bpm), map.BeatsPerBar, Clock(map.Duration), map.Notes.Count);
             text += "\n" + (Profile.Best.TryGetValue(map.TrackId, out BestResult best) ? Text.Format("song.best.full", best.Score, SessionReport.RankFor(best.Accuracy), best.Accuracy * 100) : Text["song.best.none"]);
@@ -201,6 +206,7 @@ namespace SymphonyVR.Runtime
             {
                 Item("song.play", () => Play(new Performance { Track = Variant(track).AtSpeed(speed), Rival = chosenRival, Duo = duoChosen, Ranked = speed == 1 && !duoChosen, Exit = () => ShowSong(track, 0) }))
             };
+            if (!user) items.Add(Choice(() => Text.Format("song.instrument", Text["profile." + Profile.Instrument]), side => { Profile.Instrument = Turn(Melodic.Profiles, Profile.Instrument, side); Save(); ShowSong(track); }));
             if (!user) items.Add(Choice(() => Text.Format("song.difficulty", Text["difficulty." + difficulty]), side => { difficulty = Turn(MapTools.Difficulties, difficulty, side); ShowSong(track); }));
             items.Add(Choice(() => Text.Format("song.speed", speed * 100), side => { speed = Turn(Speeds, speed, side); ShowSong(track); }));
             if (!duoChosen) items.Add(Choice(() => Text.Format("song.rival", chosenRival == null ? Text["off"] : Text["level." + chosenRival.Name]), side => { chosenRival = Turn(levels, chosenRival, side); ShowSong(track); }));

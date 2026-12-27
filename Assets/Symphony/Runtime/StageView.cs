@@ -24,6 +24,22 @@ namespace SymphonyVR.Runtime
         /// <summary>Цвета инструментов: обычные или купленный набор.</summary>
         public static readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>(Classic);
 
+        // Бруски окрашены по порядку, от красного слева до фиолетового справа: место ноты видно и по цвету.
+        static StageView()
+        {
+            foreach (string profile in new[] { Melodic.Marimba, Melodic.Timpani })
+                for (int i = 0; i < Melodic.Lanes(profile).Count; i++) Colors[Melodic.Lanes(profile)[i]] = Color.HSVToRGB(0.02f + 0.8f * i / Melodic.Lanes(profile).Count, 0.72f, 1);
+        }
+
+        /// <summary>Надевает на палочку головку для маримбы, колокольчиков или литавр либо снимает её.</summary>
+        public void SetMallet(Transform stick, string profile)
+        {
+            Transform old = stick.Find("Mallet");
+            if (old != null) { Destroy(old.GetComponent<MeshFilter>().sharedMesh); Destroy(old.gameObject); old.name = "Old"; }
+            ModelPart head = StageModel.Mallet(profile);
+            if (head != null) CreatePart(head, stick, Vector3.zero);
+        }
+
         private sealed class PadView
         {
             public StrikePad Pad;
@@ -63,6 +79,9 @@ namespace SymphonyVR.Runtime
         private float laneLight = 1;
 
         public List<StrikePad> Pads { get; private set; }
+        /// <summary>На чём играют сейчас; новая установка появляется при следующем Build.</summary>
+        public string Instrument { get; set; } = Melodic.Kit;
+        private string notesOf = Melodic.Kit;
         public int ActiveNotes { get; private set; }
         public float NoteSpeed { get; set; } = 1;
         public bool ReducedEffects { get; set; }
@@ -98,9 +117,15 @@ namespace SymphonyVR.Runtime
                 if (light.type == LightType.Directional) light.shadows = profile.LowQuality ? LightShadows.None : LightShadows.Soft;
             if (kitRoot != null) Discard(kitRoot);
             padViews.Clear();
-            Pads = StageModel.Pads(profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0), profile.KitDistance, profile.KitScale, shells.Size);
+            Pads = StageModel.Pads(Instrument, profile.LeftHanded, profile.HeightOffset + (profile.Seated ? -0.12 : 0), profile.KitDistance, profile.KitScale, shells.Size);
             kitRoot = Child("Kit", transform);
-            List<ModelPart> parts = StageModel.Kit(Pads, shells.Depth);
+            List<ModelPart> parts = StageModel.Kit(Instrument, Pads, shells.Depth);
+            if (notesOf != Instrument)
+            {
+                foreach (Mesh old in noteMeshes.Values) Destroy(old);
+                noteMeshes.Clear();
+                notesOf = Instrument;
+            }
             foreach (StrikePad pad in Pads) BuildPad(pad, parts);
             BuildGroup(parts.Where(p => p.Instrument.Length == 0), kitRoot.transform, Vector3.zero);
             while (pool.Count < PoolSize) pool.Add(CreateNote());
@@ -114,6 +139,7 @@ namespace SymphonyVR.Runtime
                     wood.sharedMaterial = StickMaterial;
                     sticks[i] = new StickView { Root = wood.transform };
                 }
+                SetMallet(sticks[i].Root, Instrument);
                 float side = i == 0 ? -1 : 1;
                 sticks[i].Rest = new Vector3(side * 0.13f, (float)Pads[1].Center.Y + 0.2f, (float)Pads[1].Center.Z - 0.02f);
                 sticks[i].Tip = sticks[i].From = sticks[i].Rest;
@@ -146,11 +172,7 @@ namespace SymphonyVR.Runtime
             root.position = center;
             BuildGroup(parts.Where(p => p.Instrument == pad.Instrument), root, center);
             double r = pad.Radius;
-            var ring = new ModelPart
-            {
-                Name = "ring", Finish = Finish.Glow, Position = pad.Center, Up = pad.Normal,
-                Mesh = MeshData.Lathe(new[,] { { r * 1.055, 0.003 }, { r * 1.075, 0.003 }, { r * 1.075, 0.009 }, { r * 1.055, 0.009 } }, 72)
-            };
+            ModelPart ring = StageModel.Edge(pad);
             Color color = Colors[pad.Instrument];
             // Полупрозрачная дорожка между рельсами: по ней видны линии долей.
             Vector3 along = new Vector3(0, (float)StageModel.LaneRise, 1) * (float)StageModel.LaneLength, half = Vector3.right * (float)(r * 0.86);
@@ -183,7 +205,7 @@ namespace SymphonyVR.Runtime
         // Форма ноты различается у каждого инструмента: дорожки читаются не только по цвету.
         private static Mesh CreateNoteMesh(StrikePad pad)
         {
-            int sides = pad.Instrument == InstrumentIds.Kick ? 4 : pad.Instrument == InstrumentIds.Snare ? 32
+            int lane = Melodic.LaneOf(pad.Instrument), sides = InstrumentIds.IndexOf(pad.Instrument) < 0 ? (lane % 2 == 0 ? 32 : 4) : pad.Instrument == InstrumentIds.Kick ? 4 : pad.Instrument == InstrumentIds.Snare ? 32
                 : pad.Instrument == InstrumentIds.HiHat ? 3 : pad.Instrument == InstrumentIds.Tom ? 6 : pad.Instrument == InstrumentIds.Floor ? 8 : pad.Instrument == InstrumentIds.Ride ? 10 : 5;
             double r = pad.Radius * 0.72;
             var part = new ModelPart

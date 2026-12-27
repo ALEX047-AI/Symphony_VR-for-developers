@@ -146,6 +146,9 @@ namespace SymphonyVR.Runtime
             }
         }
 
+        /// <summary>Палочки обеих рук: сцена меняет на них головки.</summary>
+        public IEnumerable<Transform> Sticks { get { foreach (Hand hand in hands) yield return hand.Stick; } }
+
         /// <summary>Начинает определение ударов заново, как после потери трекинга.</summary>
         public void Restart() { foreach (Hand hand in hands) hand.Detector.ResetTracking(); }
 

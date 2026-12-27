@@ -27,6 +27,14 @@ namespace SymphonyVR.Core
         public static Track From(DemoSong song, string difficulty = null) =>
             new Track(MapTools.Arrange(song.Map, difficulty ?? song.Map.Difficulty), song.Map.TrackId, song.RenderBacking, song);
 
+        /// <summary>Партия для выбранного инструмента: барабаны, маримба, колокольчики или литавры.</summary>
+        public static Track From(DemoSong song, string difficulty, string profile)
+        {
+            if (!Melodic.IsMelodic(profile)) return From(song, difficulty);
+            Beatmap map = Melodic.Part(song, profile, difficulty ?? song.Map.Difficulty);
+            return new Track(map, map.TrackId, () => song.RenderFor(map), song);
+        }
+
         /// <summary>
         /// Другой темп. Готовые композиции синтезируются заново и сохраняют высоту тона;
         /// звук карт игрока передискретизируется, поэтому вместе с темпом меняется и высота.
@@ -38,12 +46,12 @@ namespace SymphonyVR.Core
             string id = AudioId + "@" + speed.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             if (Demo == null) return new Track(map, id, () => WavFile.Resample(Render(), speed));
             DemoSong demo = Demo.AtSpeed(speed);
-            return new Track(map, id, demo.RenderBacking, demo);
+            return new Track(map, id, () => demo.RenderFor(map), demo);
         }
 
         /// <summary>С партией выбранного состава. Записи игрока и фрагменты для тренировки остаются прежними.</summary>
         public Track WithEnsemble(string id) =>
-            Demo == null || id == "duo" || id == "dancers" ? this : new Track(Map, AudioId + "+" + id, () => Demo.RenderBacking(id), Demo);
+            Demo == null || id == "duo" || id == "dancers" ? this : new Track(Map, AudioId + "+" + id, () => Demo.RenderFor(Map, id), Demo);
 
         /// <summary>Та же музыка с партией ударных: для прослушивания, показа урока и концерта без игры.</summary>
         public Track WithDrums() => new Track(Map, AudioId + "+drums/" + Map.Notes.Count, () =>
@@ -51,15 +59,16 @@ namespace SymphonyVR.Core
             float[] data = Render();
             var result = new float[data.Length];
             for (int i = 0; i < data.Length; i++) result[i] = data[i] * 0.8f;
-            Dictionary<string, float[]> sounds = InstrumentIds.All.ToDictionary(id => id, SoundSynth.Drum);
-            foreach (BeatmapNote n in Map.Notes)
-            {
-                float[] sound = sounds[n.Instrument];
-                int at = (int)((n.Time + Map.TimingOffset) * SoundSynth.SampleRate);
-                for (int i = Math.Max(0, -at); i < sound.Length && at + i < result.Length; i++) result[at + i] += sound[i] * (float)(0.2 + 0.4 * n.Velocity);
-            }
+            var sounds = new HitSounds(Map.InstrumentProfile);
+            foreach (BeatmapNote n in Map.Notes) Mix(result, sounds.For(n), n.Time + Map.TimingOffset, 0.2 + 0.4 * n.Velocity);
             return SoundSynth.Normalize(result, 0.85f);
         }, Demo);
+
+        internal static void Mix(float[] data, float[] sound, double time, double gain)
+        {
+            int at = (int)(time * SoundSynth.SampleRate);
+            for (int i = Math.Max(0, -at); i < sound.Length && at + i < data.Length; i++) data[at + i] += sound[i] * (float)gain;
+        }
 
         public int Bars => Math.Max(1, (int)Math.Round(Map.CreateTempoMap().TimeToBeat(Map.Duration) / Map.BeatsPerBar));
 
@@ -235,7 +244,7 @@ namespace SymphonyVR.Core
 
         public static bool Passed(SessionReport r) => r.Accuracy >= PassAccuracy && r.Perfect + r.Good > 0;
 
-        /// <summary>Раздел школы: start, groove, fills, styles.</summary>
+        /// <summary>Раздел школы: start, groove, fills, styles, melody.</summary>
         public string Chapter { get; private set; }
 
         private static Lesson Make(string chapter, string id, double bpm, int bars, params string[] rows) => Make(chapter, id, bpm, 4, bars, rows);
@@ -244,6 +253,22 @@ namespace SymphonyVR.Core
         {
             Beatmap map = MapTools.FromPattern("lesson-" + id, bpm, beats, bars, rows);
             return new Lesson { Id = id, Chapter = chapter, Track = new Track(map, map.TrackId, () => LatencyCalibrator.ClickTrack(60 / bpm, (bars + 1) * beats, beats)) };
+        }
+
+        /// <summary>Урок на маримбе или литаврах: своя мелодия под счёт.</summary>
+        private static Lesson Tune(string id, string profile, double bpm, int beats, string melody)
+        {
+            var notes = DemoSong.ParseMelody(melody);
+            int bars = (int)Math.Round(notes.Sum(n => n.Length) / beats);
+            IReadOnlyList<string> lanes = Melodic.Lanes(profile);
+            var map = new Beatmap { TrackId = "lesson-" + id, Title = id, Bpm = bpm, BeatsPerBar = beats, Duration = (bars + 1) * beats * 60 / bpm, InstrumentProfile = profile };
+            double beat = beats;
+            foreach ((double length, int? note) in notes)
+            {
+                if (note is int pitch) map.Notes.Add(new BeatmapNote { Id = "n" + map.Notes.Count, Instrument = lanes.First(l => Melodic.DefaultPitch(l) == pitch), Pitch = pitch, Time = beat * 60 / bpm, Velocity = beat % beats == 0 ? 0.95 : 0.7 });
+                beat += length;
+            }
+            return new Lesson { Id = id, Chapter = "melody", Track = new Track(map, map.TrackId, () => LatencyCalibrator.ClickTrack(60 / bpm, (bars + 1) * beats, beats)) };
         }
 
         public static IReadOnlyList<Lesson> All() => new[]
@@ -270,6 +295,11 @@ namespace SymphonyVR.Core
             Make("styles", "disco", 112, 6, "X...X...X...X...", "....x.......x...", "..x...x...x...x."),
             Make("styles", "bossa", 104, 6, "x..xx..x", "x..x..x.|..x..x..", "xxxxxxxx"),
             Make("styles", "exam", 92, 12, "X...x...|X..xx...|X...x...|X.......", "..X...X.|..X...X.|..X...X.|..X.xx..", "xxxxxxxx|xxxxxxxx|xxxxxxxx|xxxx....|||||||", "|||......x.|||||||", "X.......|||||||", "|||.......x|||||||", "||||xxxxxxxx|xxxxxxxx|xxxxxxxx|xxxx...."),
+            Tune("scale", Melodic.Marimba, 72, 4, "C4/1 D4 E4 F4 | G4 A4 B4 C5 | C5 B4 A4 G4 | F4 E4 D4 C4"),
+            Tune("steps", Melodic.Marimba, 76, 4, "C4/1 E4 D4 F4 | E4 G4 F4 A4 | G4 B4 A4 C5 | C5 G4 E4 C4"),
+            Tune("twinkle", Melodic.Marimba, 84, 4, "C4/1 C4 G4 G4 | A4 A4 G4/2 | F4/1 F4 E4 E4 | D4 D4 C4/2 | G4/1 G4 F4 F4 | E4 E4 D4/2 | C4/1 C4 G4 G4 | A4 A4 G4/2 | F4/1 F4 E4 E4 | D4 D4 C4/2"),
+            Tune("chime", Melodic.Bells, 80, 4, "C5/1 G4/.5 G4 E4/1 G4 | C5 G4/.5 G4 E4/1 C4 | D4/.5 E4 F4 G4 A4/1 F4 | G4/.5 F4 E4 D4 C4/2 | C5/1 G4/.5 G4 E4/1 G4 | C5/.5 B4 A4 G4 C5/2"),
+            Tune("timpani", Melodic.Timpani, 80, 4, "F2/1 C3 F2 C3 | F2 F2/.5 F2 C3/1 C3 | A2 C3 A2 F2 | F3 C3 A2 F2 | F2/.5 F2 C3/1 F2/.5 F2 C3/1 | F3/.5 F3 C3 C3 A2/1 F2"),
         };
     }
 
@@ -483,6 +513,8 @@ namespace SymphonyVR.Core
     public sealed class FreeRecorder
     {
         public readonly List<GameAction> Actions = new List<GameAction>();
+        /// <summary>На чём сыграна запись.</summary>
+        public string Profile = Melodic.Kit;
         public double Length => Actions.Count == 0 ? 0 : Actions.Max(a => a.Time);
 
         public void Add(double time, string instrument, double velocity) => Actions.Add(new GameAction(Math.Max(0, time), instrument, "free", velocity));
@@ -493,10 +525,10 @@ namespace SymphonyVR.Core
             double beat = 60 / bpm;
             int beats = (int)Math.Ceiling((Length + 1) / beat);
             float[] data = clicks ? LatencyCalibrator.ClickTrack(beat, beats) : new float[(int)(beats * beat * SoundSynth.SampleRate)];
-            var drums = InstrumentIds.All.ToDictionary(id => id, SoundSynth.Drum);
+            var sounds = new HitSounds(Profile);
             foreach (GameAction a in Actions)
             {
-                float[] drum = drums[a.Instrument];
+                float[] drum = sounds.For(a.Instrument, 0);
                 int at = (int)(a.Time * SoundSynth.SampleRate);
                 for (int i = 0; i < drum.Length && at + i < data.Length; i++) data[at + i] += drum[i] * (float)(0.35 + 0.65 * a.Velocity);
             }
@@ -507,6 +539,7 @@ namespace SymphonyVR.Core
         public Beatmap FillMap(Beatmap map, int divisions)
         {
             double bar = map.BeatsPerBar * 60 / map.Bpm;
+            map.InstrumentProfile = Profile;
             map.Notes = ToNotes(map.Bpm, divisions);
             foreach (BeatmapNote n in map.Notes) n.Time = Math.Min(map.Duration, Math.Round(n.Time + bar, 6));
             return map;
@@ -520,7 +553,7 @@ namespace SymphonyVR.Core
             foreach (GameAction a in Actions.OrderBy(a => a.Time))
             {
                 double time = Math.Round(tempo.Snap(a.Time, divisions), 6);
-                if (used.Add((a.Instrument, time))) notes.Add(new BeatmapNote { Id = "f" + (notes.Count + 1), Instrument = a.Instrument, Time = time, Velocity = Math.Max(0.05, Math.Min(1, a.Velocity)) });
+                if (used.Add((a.Instrument, time))) notes.Add(new BeatmapNote { Id = "f" + (notes.Count + 1), Instrument = a.Instrument, Pitch = Melodic.IsMelodic(Profile) ? Melodic.DefaultPitch(a.Instrument) : 0, Time = time, Velocity = Math.Max(0.05, Math.Min(1, a.Velocity)) });
             }
             return notes.OrderBy(n => n.Time).ToList();
         }

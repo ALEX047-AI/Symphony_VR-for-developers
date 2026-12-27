@@ -23,7 +23,7 @@ namespace SymphonyVR.Runtime
         public Vector3 RivalTip(int hand) => rivalSticks[hand].TransformPoint(0, (float)StageModel.StickLength, 0);
 
         /// <param name="outfit">Внешность 0..4.</param>
-        public void ShowRival(int outfit, Gear shells)
+        public void ShowRival(int outfit, Gear shells, string instrument = Melodic.Kit)
         {
             HideRival();
             foreach (GameObject neighbour in leftSide) neighbour.SetActive(false);
@@ -34,15 +34,14 @@ namespace SymphonyVR.Runtime
             rivalShell = new Material(look.Surface(Finish.Shell)) { name = "Rival shell" };
             StageLook.Paint(rivalShell, shells);
 
-            RivalPads = StageModel.Pads(false, -0.03, 0, 1, shells.Size);
-            List<ModelPart> parts = StageModel.Kit(RivalPads.Where(p => p.Instrument != InstrumentIds.Kick), shells.Depth);
+            RivalPads = StageModel.Pads(instrument, false, -0.03, 0, 1, shells.Size);
+            List<ModelPart> parts = StageModel.Kit(instrument, RivalPads.Where(p => p.Instrument != InstrumentIds.Kick).ToList(), shells.Depth);
             foreach (StrikePad pad in RivalPads.Where(p => p.Instrument != InstrumentIds.Kick))
             {
                 Transform root = Child(pad.Instrument, rivalRoot.transform).transform;
                 root.localPosition = pad.Center.ToUnity();
                 Dress(BuildGroup(parts.Where(p => p.Instrument == pad.Instrument), root, pad.Center.ToUnity()));
-                double r = pad.Radius;
-                var ring = new ModelPart { Name = "ring", Finish = Finish.Glow, Position = pad.Center, Up = pad.Normal, Mesh = MeshData.Lathe(new[,] { { r * 1.055, 0.003 }, { r * 1.075, 0.003 }, { r * 1.075, 0.009 }, { r * 1.055, 0.009 } }, 48) };
+                ModelPart ring = StageModel.Edge(pad, 48);
                 rivalPads[pad.Instrument] = new RivalPad { Root = root, Glow = CreatePart(ring, root, pad.Center.ToUnity()), Color = Colors[pad.Instrument], Cymbal = InstrumentIds.IsCymbal(pad.Instrument) };
             }
             Dress(BuildGroup(parts.Where(p => p.Instrument.Length == 0), rivalRoot.transform, Vector3.zero));
@@ -60,6 +59,7 @@ namespace SymphonyVR.Runtime
                 BuildGroup(fore, foreArms[i], Vector3.zero);
                 Renderer stick = CreatePart(new ModelPart { Name = "Stick", Mesh = StageModel.Stick(), Finish = Finish.Wood }, rivalRoot.transform, Vector3.zero);
                 rivalSticks[i] = stick.transform;
+                SetMallet(stick.transform, instrument);
             }
             MoveRival(null, 0);
 

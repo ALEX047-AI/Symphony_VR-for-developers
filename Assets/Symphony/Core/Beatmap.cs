@@ -23,6 +23,7 @@ namespace SymphonyVR.Core
         public string Instrument;
         public double Velocity = 0.8; // 0..1, акцент — от 0.9
         public double Duration;       // 0 — одиночный удар
+        public int Pitch;             // высота MIDI у мелодических инструментов, 0 — у барабанов
 
         public BeatmapNote Clone() => (BeatmapNote)MemberwiseClone();
     }
@@ -80,7 +81,7 @@ namespace SymphonyVR.Core
             catch (JsonFormatException ex) { throw new BeatmapException(new[] { ex.Message }); }
             List<string> problems = Validate(map);
             if (problems.Count > 0) throw new BeatmapException(problems);
-            map.InstrumentProfile = "kit7"; // старый набор входит в новый, поэтому карту можно дополнять
+            if (map.InstrumentProfile == "basic5") map.InstrumentProfile = Melodic.Kit; // старый набор входит в новый, поэтому карту можно дополнять
             return map;
         }
 
@@ -135,7 +136,7 @@ namespace SymphonyVR.Core
                 map.Notes.Add(new BeatmapNote
                 {
                     Id = Json.Str(n, "id"), Time = Json.Num(n, "time", double.NaN), Instrument = Json.Str(n, "instrument"),
-                    Velocity = Json.Num(n, "velocity", 0.8), Duration = Json.Num(n, "duration", 0)
+                    Velocity = Json.Num(n, "velocity", 0.8), Duration = Json.Num(n, "duration", 0), Pitch = Json.Int(n, "pitch", 0)
                 });
             }
             return map;
@@ -159,6 +160,8 @@ namespace SymphonyVR.Core
             catch (ArgumentException ex) { problems.Add("Темп: " + ex.Message); }
             if (map.Notes.Count > MaxNotes) problems.Add("Слишком много нот.");
 
+            if (map.InstrumentProfile != "basic5" && !Melodic.Profiles.Contains(map.InstrumentProfile)) problems.Add("Неизвестный набор инструментов " + map.InstrumentProfile + ".");
+
             var ids = new HashSet<string>();
             double previous = double.NegativeInfinity;
             for (int i = 0; i < map.Notes.Count; i++)
@@ -168,8 +171,9 @@ namespace SymphonyVR.Core
                 if (string.IsNullOrWhiteSpace(n.Id)) problems.Add(name + "нет id.");
                 else if (!ids.Add(n.Id)) problems.Add(name + "повтор id " + n.Id + ".");
                 if (string.IsNullOrWhiteSpace(n.Instrument)) problems.Add(name + "не указан инструмент.");
-                else if ((map.InstrumentProfile == "basic5" ? InstrumentIds.Basic : InstrumentIds.All).Contains(n.Instrument) == false)
+                else if ((map.InstrumentProfile == "basic5" ? InstrumentIds.Basic : Melodic.Lanes(map.InstrumentProfile)).Contains(n.Instrument) == false)
                     problems.Add(name + "неизвестный инструмент " + n.Instrument + ".");
+                if (n.Pitch < 0 || n.Pitch > 127) problems.Add(name + "pitch вне диапазона 0–127.");
                 if (!(n.Velocity > 0 && n.Velocity <= 1)) problems.Add(name + "velocity вне диапазона (0; 1].");
                 if (!Guard.IsFinite(n.Time) || n.Time < 0) { problems.Add(name + "неверное время."); continue; }
                 if (!(n.Duration >= 0) || (durationOk && n.Time + n.Duration > map.Duration)) problems.Add(name + "выходит за конец композиции.");
@@ -193,12 +197,15 @@ namespace SymphonyVR.Core
                 ["instrumentProfile"] = map.InstrumentProfile, ["timingOffset"] = map.TimingOffset,
                 ["previewStart"] = map.PreviewStart, ["previewDuration"] = map.PreviewDuration,
                 ["tags"] = map.Tags.Cast<object>().ToList(),
-                ["notes"] = map.Notes.Select(n => (object)new Dictionary<string, object>
-                {
-                    ["id"] = n.Id, ["time"] = n.Time, ["instrument"] = n.Instrument,
-                    ["velocity"] = n.Velocity, ["duration"] = n.Duration
-                }).ToList()
+                ["notes"] = map.Notes.Select(WriteNote).ToList()
             });
+        }
+
+        private static object WriteNote(BeatmapNote n)
+        {
+            var o = new Dictionary<string, object> { ["id"] = n.Id, ["time"] = n.Time, ["instrument"] = n.Instrument, ["velocity"] = n.Velocity, ["duration"] = n.Duration };
+            if (n.Pitch > 0) o["pitch"] = n.Pitch;
+            return o;
         }
     }
 

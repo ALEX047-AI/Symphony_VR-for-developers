@@ -243,7 +243,7 @@ namespace SymphonyVR.Runtime
         private readonly List<Image> keys = new List<Image>();
 
         /// <summary>Буквы на барабанах: новичок сразу видит, какую клавишу нажимать.</summary>
-        public void ShowKeys(bool shown, Camera view, List<StrikePad> pads, Func<int, string> name)
+        public void ShowKeys(bool shown, Camera view, List<StrikePad> pads, Func<string, string> name)
         {
             while (keys.Count < pads.Count)
             {
@@ -256,16 +256,18 @@ namespace SymphonyVR.Runtime
             }
             for (int i = 0; i < keys.Count; i++)
             {
-                keys[i].gameObject.SetActive(shown);
-                if (!shown) continue;
+                // У литавр зон меньше, чем у барабанов: лишние подписи прячутся.
+                bool used = shown && i < pads.Count;
+                keys[i].gameObject.SetActive(used);
+                if (!used) continue;
                 StrikePad pad = pads[i];
                 Vector3 center = pad.Center.ToUnity(), near = view.transform.position - center;
                 near.y = 0;
-                keys[i].rectTransform.position = (Vector2)view.WorldToScreenPoint(center + near.normalized * (float)pad.Radius * 0.62f);
+                keys[i].rectTransform.position = (Vector2)view.WorldToScreenPoint(center + near.normalized * (float)(pad.Radius * 0.62 + pad.HalfLength));
                 Color tint = StageView.Colors[pad.Instrument];
                 keys[i].color = new Color(tint.r * 0.35f, tint.g * 0.35f, tint.b * 0.35f, 0.82f);
                 Text label = keys[i].GetComponentInChildren<Text>();
-                string text = name(((IList<string>)InstrumentIds.All).IndexOf(pad.Instrument));
+                string text = name(pad.Instrument);
                 if (label.text == text) continue;
                 label.text = text;
                 keys[i].rectTransform.sizeDelta = new Vector2(Mathf.Max(38, label.preferredWidth + 18), 38);

@@ -50,6 +50,8 @@ namespace SymphonyVR.Core
         /// <summary>Буквы клавиш на барабанах, только на компьютере.</summary>
         public bool KeyHints = true;
         public static readonly string[] CameraViews = { "player", "top", "stage" };
+        /// <summary>Инструмент для библиотеки и свободной игры.</summary>
+        public string Instrument = Melodic.Kit;
         public string Venue = "arena";
         public bool LowDetail;
         public HashSet<string> Favorites = new HashSet<string>();
@@ -105,7 +107,7 @@ namespace SymphonyVR.Core
             ["profileVersion"] = CurrentVersion, ["language"] = Language, ["musicVolume"] = MusicVolume, ["drumVolume"] = DrumVolume,
             ["latencyMs"] = LatencyMs, ["masterVolume"] = MasterVolume, ["clickVolume"] = ClickVolume, ["visualOffsetMs"] = VisualOffsetMs, ["noteSpeed"] = NoteSpeed, ["leftHanded"] = LeftHanded, ["reducedEffects"] = ReducedEffects,
             ["seated"] = Seated, ["heightOffset"] = HeightOffset, ["kitDistance"] = KitDistance, ["cameraView"] = CameraView, ["lowQuality"] = LowQuality, ["keyHints"] = KeyHints, ["menuVolume"] = MenuVolume, ["crowdVolume"] = CrowdVolume, ["rivalVolume"] = RivalVolume, ["netName"] = NetName, ["kitScale"] = KitScale, ["cameraDistance"] = CameraDistance, ["cameraHeight"] = CameraHeight, ["laneLight"] = LaneLight,
-            ["judgements"] = Judgements, ["pauseOnFocusLoss"] = PauseOnFocusLoss, ["frameLimit"] = FrameLimit, ["venue"] = Venue, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(), ["wardrobe"] = Wardrobe.Write(), ["tour"] = Tour.ToDictionary(t => t.Key, t => (object)t.Value),
+            ["judgements"] = Judgements, ["pauseOnFocusLoss"] = PauseOnFocusLoss, ["frameLimit"] = FrameLimit, ["venue"] = Venue, ["instrument"] = Instrument, ["lowDetail"] = LowDetail, ["bestConcert"] = BestConcert, ["concert"] = Concert.Write(), ["wardrobe"] = Wardrobe.Write(), ["tour"] = Tour.ToDictionary(t => t.Key, t => (object)t.Value),
             ["favorites"] = List(Favorites), ["lessons"] = List(Lessons), ["challenges"] = List(Challenges), ["achievements"] = List(Achievements),
             ["history"] = History.Select(h => (object)new Dictionary<string, object>
                 { ["trackId"] = h.TrackId, ["score"] = h.Score, ["accuracy"] = h.Accuracy, ["meanErrorMs"] = h.MeanErrorMs, ["stdDevMs"] = h.StdDevMs, ["weak"] = h.Weak, ["date"] = h.Date }).ToList(),
@@ -127,6 +129,7 @@ namespace SymphonyVR.Core
                 LatencyMs = Clamp(Json.Num(o, "latencyMs", 0), -300, 300), NoteSpeed = Clamp(Json.Num(o, "noteSpeed", 1), 0.5, 3),
                 LeftHanded = Json.Bool(o, "leftHanded", false), ReducedEffects = Json.Bool(o, "reducedEffects", false),
                 Seated = Json.Bool(o, "seated", false), HeightOffset = Clamp(Json.Num(o, "heightOffset", 0), -0.6, 0.6),
+                Instrument = Melodic.Profiles.Contains(Json.Str(o, "instrument")) ? Json.Str(o, "instrument") : Melodic.Kit,
                 Venue = StageModel.Venues.Contains(Json.Str(o, "venue", "arena")) ? Json.Str(o, "venue", "arena") : "arena", LowDetail = Json.Bool(o, "lowDetail", false), KeyHints = Json.Bool(o, "keyHints", true), BestConcert = Json.Int(o, "bestConcert", 0),
                 NetName = NetPeer.Clean(Json.Str(o, "netName")), MenuVolume = Clamp(Json.Num(o, "menuVolume", 0.35), 0, 1), CrowdVolume = Clamp(Json.Num(o, "crowdVolume", 0.8), 0, 1), RivalVolume = Clamp(Json.Num(o, "rivalVolume", 0.35), 0, 1), KitScale = Clamp(Json.Num(o, "kitScale", 1), 0.8, 1.2),
                 CameraDistance = Clamp(Json.Num(o, "cameraDistance", 0), -0.4, 0.8), CameraHeight = Clamp(Json.Num(o, "cameraHeight", 0), -0.3, 0.5), LaneLight = Clamp(Json.Num(o, "laneLight", 1), 0.25, 1.5),
