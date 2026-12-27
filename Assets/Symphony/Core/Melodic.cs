@@ -210,12 +210,16 @@ namespace SymphonyVR.Core
         }
 
         /// <summary>Сопровождение для карты: без нот, которые играет сам игрок. Барабаны в мелодической партии играет программа.</summary>
-        public float[] RenderFor(Beatmap part, string ensemble = "")
+        public float[] RenderFor(Beatmap part, string ensemble = "") => RenderFor(ensemble, part);
+
+        /// <summary>Сопровождение для одного или двух исполнителей: их ноты программа не играет.</summary>
+        public float[] RenderFor(string ensemble, params Beatmap[] parts)
         {
-            if (!Melodic.IsMelodic(part.InstrumentProfile)) return RenderBacking(ensemble);
-            bool low = part.InstrumentProfile == Melodic.Timpani;
-            var mine = new HashSet<string>(part.Notes.Select(n => n.Id));
-            float[] music = RenderBacking(ensemble, low ? melody : Tune.Where((m, i) => !mine.Contains("m" + i)).ToList(), !low);
+            bool Has(string profile) => parts.Any(p => p.InstrumentProfile == profile);
+            bool tuned = Has(Melodic.Marimba) || Has(Melodic.Bells), low = Has(Melodic.Timpani), drums = !parts.All(p => Melodic.IsMelodic(p.InstrumentProfile));
+            var mine = new HashSet<string>(parts.Where(p => p.InstrumentProfile == Melodic.Marimba || p.InstrumentProfile == Melodic.Bells).SelectMany(p => p.Notes).Select(n => n.Id));
+            float[] music = tuned ? RenderBacking(ensemble, Tune.Where((m, i) => !mine.Contains("m" + i)).ToList(), true) : RenderBacking(ensemble);
+            if (drums) return music;
             var result = new float[music.Length];
             for (int i = 0; i < music.Length; i++) result[i] = music[i] * 0.72f;
             var sounds = new HitSounds(Melodic.Kit);

@@ -11,13 +11,13 @@ namespace SymphonyVR.Core
     public enum NetPhase { Lobby, Ready, Playing, Finished, Left }
 
     /// <summary>
-    /// Одна сторона сетевой дуэли. Каждый пакет несёт полное состояние и все удары, которые вторая сторона ещё
+    /// Одна сторона сетевой игры. Каждый пакет несёт полное состояние и все удары, которые вторая сторона ещё
     /// не подтвердила, поэтому потерянные, повторённые и переставленные пакеты не портят игру.
     /// Свои удары оценивает своя программа: задержка сети не влияет на точность.
     /// </summary>
     public sealed class NetPeer
     {
-        public const int Version = 1, MaxPacket = 1300, MaxName = 20;
+        public const int Version = 2, MaxPacket = 1300, MaxName = 20;
         public const double Interval = 0.05, Timeout = 6, StartDelay = 3;
         private const int HitsPerPacket = 60, MaxHits = 20000;
         private const uint Magic = 0x314D5953; // SYM1
@@ -40,17 +40,21 @@ namespace SymphonyVR.Core
         public int PeerMaxCombo { get; private set; }
         public double PeerAccuracy { get; private set; }
         public IReadOnlyList<GameAction> PeerHits => peerHits;
+        public IReadOnlyList<GameAction> OwnHits => hits;
+        /// <summary>Вторая сторона доиграла, и все её удары пришли.</summary>
+        public bool PeerComplete => PeerPhase == NetPhase.Finished && SameRound && peerHits.Count >= peerTotal;
         /// <summary>Время до второй стороны и обратно, с.</summary>
         public double RoundTrip { get; private set; } = double.NaN;
 
         /// <summary>Что играем; выбирает создатель игры. Round растёт с каждой новой композицией.</summary>
-        public string TrackId { get; private set; } = "";
-        public string Difficulty { get; private set; } = "";
+        public NetOffer Song { get; private set; } = new NetOffer();
+        public string TrackId => Song.TrackId;
+        public string Difficulty => Song.Difficulty;
         public int Round { get; private set; }
 
         private readonly List<GameAction> hits = new List<GameAction>(), peerHits = new List<GameAction>();
         private readonly List<(double Trip, double Offset)> samples = new List<(double, double)>();
-        private int confirmed, peerRound;
+        private int confirmed, peerRound, peerTotal;
         private double heardAt = double.NegativeInfinity, peerSent = double.NaN, startHost = double.NaN, sentAt = double.NegativeInfinity, offset;
 
         public NetPeer(bool host, string name, uint room = 0)
@@ -72,17 +76,19 @@ namespace SymphonyVR.Core
         /// <summary>Вторая сторона играет ту же композицию, что и эта.</summary>
         public bool SameRound => peerRound == Round;
 
-        public void Offer(string trackId, string difficulty)
+        public void Offer(string trackId, string difficulty) => Offer(new NetOffer { TrackId = trackId, Difficulty = difficulty });
+
+        public void Offer(NetOffer song)
         {
             if (!IsHost) throw new InvalidOperationException("Композицию выбирает создатель игры.");
-            Begin(Round + 1, trackId, difficulty);
+            Begin(Round + 1, song);
         }
 
-        private void Begin(int round, string trackId, string difficulty)
+        private void Begin(int round, NetOffer song)
         {
             Round = round;
-            TrackId = trackId;
-            Difficulty = difficulty;
+            Song = song;
+            peerTotal = 0;
             Phase = NetPhase.Lobby;
             hits.Clear();
             peerHits.Clear();
@@ -125,11 +131,16 @@ namespace SymphonyVR.Core
                 w.Write(Round);
                 w.Write(TrackId);
                 w.Write(Difficulty);
+                w.Write(Song.HostPart);
+                w.Write(Song.GuestPart);
+                w.Write((byte)Song.Number);
+                w.Write((byte)Song.Numbers);
                 w.Write(startHost);
                 w.Write(Score);
                 w.Write(Combo);
                 w.Write(MaxCombo);
                 w.Write((float)Accuracy);
+                w.Write(hits.Count);
                 w.Write(peerHits.Count);
                 int count = Math.Min(HitsPerPacket, hits.Count - confirmed);
                 w.Write(confirmed);
@@ -138,7 +149,7 @@ namespace SymphonyVR.Core
                 {
                     GameAction h = hits[confirmed + i];
                     w.Write((float)h.Time);
-                    w.Write((byte)InstrumentIds.IndexOf(h.Instrument));
+                    w.Write((byte)Math.Max(0, Melodic.LaneOf(h.Instrument)));
                     w.Write((byte)Math.Round(255 * Math.Max(0, Math.Min(1, h.Velocity))));
                 }
                 w.Flush();
@@ -162,20 +173,22 @@ namespace SymphonyVR.Core
                     int outfit = r.ReadByte();
                     string kit = Short(r.ReadString());
                     int phase = r.ReadByte(), round = r.ReadInt32();
-                    string track = Short(r.ReadString()), difficulty = Short(r.ReadString());
+                    var song = new NetOffer { TrackId = Short(r.ReadString()), Difficulty = Short(r.ReadString()), HostPart = Short(r.ReadString()), GuestPart = Short(r.ReadString()), Number = r.ReadByte(), Numbers = r.ReadByte() };
                     double start = r.ReadDouble();
                     int score = r.ReadInt32(), combo = r.ReadInt32(), best = r.ReadInt32();
                     double accuracy = Finite(r.ReadSingle());
-                    int received = r.ReadInt32(), from = r.ReadInt32(), count = r.ReadByte();
+                    int total = r.ReadInt32(), received = r.ReadInt32(), from = r.ReadInt32(), count = r.ReadByte();
                     if (phase > (int)NetPhase.Left || from < 0 || received < 0 || count > HitsPerPacket) return false;
+                    // Инструмент второй стороны задан предложением создателя: своим или пришедшим сейчас.
+                    IReadOnlyList<string> lanes = Melodic.Lanes((IsHost ? Song : song).ProfileOf(!IsHost));
                     var fresh = new List<GameAction>();
                     for (int i = 0; i < count; i++)
                     {
                         double time = Finite(r.ReadSingle());
                         int instrument = r.ReadByte();
                         double velocity = r.ReadByte() / 255.0;
-                        if (instrument >= InstrumentIds.All.Count()) return false;
-                        fresh.Add(new GameAction(time, InstrumentIds.All[instrument], "net", velocity));
+                        if (instrument >= lanes.Count) { if (round == Round) return false; continue; }
+                        fresh.Add(new GameAction(time, lanes[instrument], "net", velocity));
                     }
 
                     // Пакет цел. Сначала часы: они полезны даже из опоздавшего пакета.
@@ -195,11 +208,11 @@ namespace SymphonyVR.Core
                     }
                     bool newest = double.IsNaN(peerSent) || sent > peerSent;
                     if (newest) { peerSent = sent; heardAt = now; PeerName = name; PeerOutfit = outfit; PeerKit = kit; }
-                    if (!IsHost && round > Round) Begin(round, track, difficulty);
+                    if (!IsHost && round > Round) Begin(round, song);
                     if (newest) { peerRound = round; PeerPhase = (NetPhase)phase; }
                     if (round != Round) return true;
                     if (!IsHost && !double.IsNaN(start)) startHost = Finite(start);
-                    if (newest) { PeerScore = Math.Max(0, score); PeerCombo = Math.Max(0, combo); PeerMaxCombo = Math.Max(0, best); PeerAccuracy = Math.Max(0, Math.Min(1, accuracy)); }
+                    if (newest) { peerTotal = total; PeerScore = Math.Max(0, score); PeerCombo = Math.Max(0, combo); PeerMaxCombo = Math.Max(0, best); PeerAccuracy = Math.Max(0, Math.Min(1, accuracy)); }
                     confirmed = Math.Max(confirmed, Math.Min(received, hits.Count));
                     for (int i = 0; i < fresh.Count; i++) if (from + i == peerHits.Count && peerHits.Count < MaxHits) peerHits.Add(fresh[i]);
                     return true;

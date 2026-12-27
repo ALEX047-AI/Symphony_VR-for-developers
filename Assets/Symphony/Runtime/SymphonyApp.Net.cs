@@ -10,8 +10,8 @@ using UnityEngine;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Дуэль по сети между двумя компьютерами. Музыка у каждого своя и начинается одновременно, удары оцениваются
-    /// на месте, а по сети приходят удары соперника: его видно за своей установкой с небольшим опозданием.
+    /// Дуэль и концерт вдвоём между двумя компьютерами. Музыка у каждого своя и начинается одновременно, удары оцениваются
+    /// на месте, а по сети приходят удары второго игрока: его видно за своей установкой с небольшим опозданием.
     /// </summary>
     public sealed partial class SymphonyApp
     {
@@ -23,6 +23,11 @@ namespace SymphonyVR.Runtime
         private double askedAt, netWaitUntil, leaveAsked = -9;
         private int netRound, peerMoves, peerFlashes, netSong, foundShown;
         private string netDifficulty = "normal", lobby = "";
+        private bool netConcert;
+        private string ownProfile = Melodic.Kit, partnerProfile = Melodic.Marimba, partnerDifficulty = "easy";
+        private int netNumbers = 3, concertTotal;
+        private static readonly int[] ConcertSizes = { 1, 3, 5 };
+        private string PartnerProfile => net == null ? Melodic.Kit : net.Song.ProfileOf(!net.IsHost);
         private bool netCopied;
         private string ownAddresses = "";
 
@@ -115,17 +120,29 @@ namespace SymphonyVR.Runtime
             var items = new List<MenuItem>();
             if (net.IsHost && net.Connected(Now))
             {
-                items.Add(Item("net.start", StartNetSong));
+                items.Add(Item("net.start", () => StartNetSong(1)));
+                items.Add(Choice(() => Text.Format("net.mode", Text[netConcert ? "net.concert" : "net.duel"]), side => { netConcert = !netConcert; ShowLobby(); }));
                 items.Add(Choice(() => Text.Format("net.song", songs[netSong].Map.Title), side => { netSong = (netSong + side + songs.Count) % songs.Count; ShowLobby(); }));
+                if (netConcert) items.Add(Choice(() => Text.Format("net.own", Text["profile." + ownProfile]), side => { ownProfile = Turn(Melodic.Profiles, ownProfile, side); if (partnerProfile == ownProfile) partnerProfile = Turn(Melodic.Profiles, partnerProfile, 1); ShowLobby(); }));
                 items.Add(Choice(() => Text.Format("song.difficulty", Text["difficulty." + netDifficulty]), side => { netDifficulty = Turn(MapTools.Difficulties, netDifficulty, side); ShowLobby(); }));
+                if (netConcert)
+                {
+                    items.Add(Choice(() => Text.Format("net.other", Text["profile." + partnerProfile]), side => { partnerProfile = Turn(Melodic.Profiles.Where(p => p != ownProfile).ToList(), partnerProfile, side); ShowLobby(); }));
+                    items.Add(Choice(() => Text.Format("net.other.difficulty", Text["difficulty." + partnerDifficulty]), side => { partnerDifficulty = Turn(MapTools.Difficulties, partnerDifficulty, side); ShowLobby(); }));
+                    items.Add(Choice(() => Text.Format("net.numbers", netNumbers), side => { netNumbers = Turn(ConcertSizes, netNumbers, side); ShowLobby(); }));
+                }
             }
             items.Add(Item("net.leave", ShowNet));
             Screen.ShowMenu(Text["net"], lobby, items, Screen.Title == Text["net"] ? Math.Min(Screen.Selected, items.Count - 1) : 0);
         }
 
-        private void StartNetSong()
+        /// <param name="number">Номер концерта с единицы; композиции идут по библиотеке подряд.</param>
+        private void StartNetSong(int number)
         {
-            net.Offer(songs[netSong].Map.TrackId, netDifficulty);
+            if (net == null) { ShowNet(); return; }
+            string id = songs[(netSong + number - 1) % songs.Count].Map.TrackId;
+            if (netConcert) net.Offer(new NetOffer { TrackId = id, Number = number, Numbers = netNumbers, HostPart = NetOffer.Part(ownProfile, netDifficulty), GuestPart = NetOffer.Part(partnerProfile, partnerDifficulty) });
+            else net.Offer(id, netDifficulty);
             StartRound();
         }
 
@@ -133,9 +150,24 @@ namespace SymphonyVR.Runtime
         {
             netRound = net.Round;
             DemoSong song = songs.FirstOrDefault(s => s.Map.TrackId == net.TrackId);
-            if (song == null || !MapTools.Difficulties.Contains(net.Difficulty)) { CloseNet(); ShowInfo("net", Text["net.missing"], ShowNet); return; }
+            NetOffer offer = net.Song;
+            string own = "", ownLevel = "", other = "", otherLevel = "";
+            bool known = offer.Concert ? NetOffer.TryPart(net.IsHost ? offer.HostPart : offer.GuestPart, out own, out ownLevel) && NetOffer.TryPart(net.IsHost ? offer.GuestPart : offer.HostPart, out other, out otherLevel)
+                : MapTools.Difficulties.Contains(net.Difficulty);
+            if (song == null || !known) { CloseNet(); ShowInfo("net", Text["net.missing"], ShowNet); return; }
             peerMoves = peerFlashes = 0;
             netCopied = false;
+            if (offer.Concert)
+            {
+                if (offer.Number <= 1) concertTotal = 0;
+                Track track = Track.Together(song, ownLevel, own, otherLevel, other);
+                Play(new Performance
+                {
+                    Track = track, Partner = new PartnerVoice(track.Partner), Net = true, Ranked = true, Exit = ShowLobby, Completed = ConcertNumberResult,
+                    Next = () => new List<MenuItem> { net != null && net.IsHost && offer.Number < offer.Numbers ? Item("net.nextnumber", () => StartNetSong(offer.Number + 1)) : Item("net.again", ShowLobby) }
+                });
+                return;
+            }
             Play(new Performance
             {
                 Track = Track.From(song, net.Difficulty), Net = true, Ranked = true, Exit = ShowLobby, Completed = NetResult,
@@ -187,6 +219,7 @@ namespace SymphonyVR.Runtime
         // Удары соперника приходят заранее относительно показа, поэтому палочки успевают замахнуться.
         private void ShowPeer(double time)
         {
+            if (current.Partner != null) PlayPartner(time);
             for (; peerMoves < net.PeerHits.Count; peerMoves++) rivalMotion.Add(net.PeerHits[peerMoves].Time, net.PeerHits[peerMoves].Instrument);
             double shown = time - NetDelay;
             for (; peerFlashes < net.PeerHits.Count && net.PeerHits[peerFlashes].Time <= shown; peerFlashes++)
@@ -194,16 +227,49 @@ namespace SymphonyVR.Runtime
                 GameAction a = net.PeerHits[peerFlashes];
                 Vector3 place = Stage.FlashRival(a.Instrument);
                 // Звук с опозданием сбивал бы игрока, поэтому он тише половины обычной громкости соперника.
-                if (Profile.RivalVolume > 0) Audio.PlayDrum(a.Instrument, place, a.Velocity, (float)Profile.RivalVolume * 0.4f);
+                if (Profile.RivalVolume > 0 && current.Partner == null) Audio.PlayDrum(a.Instrument, place, a.Velocity, (float)Profile.RivalVolume * 0.4f);
             }
             Stage.MoveRival(rivalMotion, shown);
         }
+
+        // Партия напарника звучит точно в такт у обоих; если он вышел из игры, её доигрывает программа.
+        private void PlayPartner(double time)
+        {
+            PartnerVoice voice = current.Partner;
+            voice.Listen(net.PeerHits, time - NetDelay);
+            float gain = Mathf.Min(1, (float)Profile.RivalVolume * 2) * (net.Connected(Now) ? (float)voice.Presence : 1);
+            Vector3 place = StageModel.RivalPlace.ToUnity() + Vector3.up * 0.9f;
+            foreach (BeatmapNote n in voice.Due(time))
+            {
+                if (gain <= 0) continue;
+                if (n.Pitch > 0) Audio.PlayTuned(PartnerProfile, n.Pitch, place, n.Velocity, gain);
+                else Audio.PlayDrum(n.Instrument, place, n.Velocity, gain);
+            }
+        }
+
+        private string ConcertNumberResult(SessionReport r)
+        {
+            if (net == null) return "";
+            NetOffer offer = net.Song;
+            Beatmap own = current.Track.Map, other = current.Track.Partner;
+            // Порядок сторон одинаков на обоих компьютерах, поэтому и число одно.
+            JointResult joint = net.IsHost ? JointResult.Of(own, net.OwnHits, other, net.PeerHits) : JointResult.Of(other, net.PeerHits, own, net.OwnHits);
+            LastJoint = joint;
+            concertTotal += joint.Total;
+            string text = Text.Format("net.joint.result", Points(joint.Total), joint.Accuracy * 100, joint.Together, joint.TogetherOf, net.PeerName.Length > 0 ? net.PeerName : Text["net.partner"], (net.IsHost ? joint.Second : joint.First).Accuracy * 100);
+            if (offer.Numbers > 1) text += "\n" + Text.Format(offer.Number < offer.Numbers ? "net.joint.number" : "net.joint.final", offer.Number, offer.Numbers, Points(concertTotal));
+            if (!net.IsHost && offer.Number < offer.Numbers) text += "\n" + Text["net.joint.wait"];
+            return net.Connected(Now) ? text : text + "\n" + Text["net.gone"];
+        }
+
+        /// <summary>Общий итог последнего номера; для проверки.</summary>
+        public JointResult LastJoint { get; private set; }
 
         /// <summary>Ждать ли конца игры второй стороны, прежде чем показывать итог.</summary>
         private bool WaitingForPeer()
         {
             if (!netCopied) { netCopied = true; netWaitUntil = Now + 4; net.SetPhase(NetPhase.Finished); }
-            return Now < netWaitUntil && net.Connected(Now) && net.SameRound && net.PeerPhase == NetPhase.Playing;
+            return Now < netWaitUntil && net.Connected(Now) && net.SameRound && !net.PeerComplete;
         }
 
         private string NetResult(SessionReport r)

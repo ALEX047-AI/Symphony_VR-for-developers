@@ -13,7 +13,7 @@ using UnityEngine.InputSystem.LowLevel;
 namespace SymphonyVR.Runtime
 {
     /// <summary>
-    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|melody|bars|players|look|input. Части независимы: композиция целиком,
+    /// Проверка готовой сборки: SymphonyVR.exe -smoke каталог -part song|modes|create|shop|record|nethost|netjoin|cohost|cojoin|melody|bars|players|look|input. Части независимы: композиция целиком,
     /// игровые режимы и инструменты творчества. Проходит меню и игру
     /// событиями клавиатуры, сохраняет снимки экрана и smoke.txt, код выхода 0 означает успех.
     /// Часть input шлёт настоящие нажатия Windows: только она замечает, что сборка не слышит клавиатуру и мышь.
@@ -66,6 +66,7 @@ namespace SymphonyVR.Runtime
             if (part == "modes") { yield return Modes(); Finish(); yield break; }
             if (part == "shop") { yield return Store(); Finish(); yield break; }
             if (part == "record") { yield return Record(); Finish(); yield break; }
+            if (part.StartsWith("co")) { yield return JointConcert(part == "cohost"); Finish(); yield break; }
             if (part.StartsWith("net")) { yield return Net(part == "nethost"); Finish(); yield break; }
             if (part == "create") { yield return Create(); Finish(); yield break; }
             if (part == "input") { yield return RealInput(); Finish(); yield break; }
@@ -269,6 +270,41 @@ namespace SymphonyVR.Runtime
             Check(app.Net != null && app.Net.PeerHits.Count > 60 && app.Net.PeerScore > 0, "Удары соперника не пришли: " + (app.Net == null ? -1 : app.Net.PeerHits.Count));
             yield return new WaitForSecondsRealtime(0.5f);
             yield return Shot("54-net-result");
+            yield return new WaitForSecondsRealtime(host ? 3 : 1);
+        }
+
+        /// <summary>Концерт вдвоём из двух номеров: барабаны и маримба, общий счёт одинаков у обеих сторон.</summary>
+        private IEnumerator JointConcert(bool host)
+        {
+            app.ShowMain();
+            yield return Choose("menu.rival");
+            yield return Choose("net");
+            if (host) yield return Choose("net.host");
+            else { yield return new WaitForSecondsRealtime(3); app.JoinNet(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, UdpLink.Port)); }
+            yield return WaitFor(() => app.Net != null && app.Net.Connected(Time.realtimeSinceStartupAsDouble), 40);
+            yield return new WaitForSecondsRealtime(0.5f);
+            if (host)
+            {
+                yield return Tap(Key.DownArrow);
+                yield return Tap(Key.RightArrow);
+                yield return Shot("80-lobby");
+                yield return Choose("net.start");
+            }
+            var totals = new List<string>();
+            for (int number = 1; number <= 2; number++)
+            {
+                yield return WaitFor(() => app.IsPlaying && app.Net.Song.Number == number, 40);
+                Check(app.Stage.Instrument == (host ? Melodic.Kit : Melodic.Marimba) && app.Stage.RivalVisible, "Партии розданы неверно: " + app.Stage.Instrument);
+                StartCoroutine(Later(15, "81-number-" + number));
+                yield return Play(false);
+                yield return WaitFor(() => app.LastReport != null, 15);
+                Check(app.LastJoint != null && app.LastJoint.TogetherOf > 5 && app.LastJoint.Second.Score > 0 && app.LastJoint.First.Score > 0, "Общий счёт не сложился.");
+                totals.Add(app.LastJoint?.Total + "/" + app.LastJoint?.Together + "/" + app.LastJoint?.TogetherOf);
+                yield return new WaitForSecondsRealtime(2);
+                yield return Shot("82-result-" + number);
+                if (host && number == 1) yield return Choose("net.nextnumber");
+            }
+            File.WriteAllLines(Path.Combine(SymphonyApp.DataFolder, "joint.txt"), totals);
             yield return new WaitForSecondsRealtime(host ? 3 : 1);
         }
 

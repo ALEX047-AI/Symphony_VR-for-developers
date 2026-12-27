@@ -15,6 +15,8 @@ namespace SymphonyVR.Core
         public Func<float[]> Render { get; }
         /// <summary>Готовая композиция, из которой получен трек; null у карт игрока.</summary>
         public DemoSong Demo { get; }
+        /// <summary>Партия напарника в концерте вдвоём; её тоже нет в сопровождении.</summary>
+        public Beatmap Partner { get; private set; }
 
         public Track(Beatmap map, string audioId, Func<float[]> render, DemoSong demo = null)
         {
@@ -33,6 +35,13 @@ namespace SymphonyVR.Core
             if (!Melodic.IsMelodic(profile)) return From(song, difficulty);
             Beatmap map = Melodic.Part(song, profile, difficulty ?? song.Map.Difficulty);
             return new Track(map, map.TrackId, () => song.RenderFor(map), song);
+        }
+
+        /// <summary>Партия для концерта вдвоём: в сопровождении нет нот обоих исполнителей.</summary>
+        public static Track Together(DemoSong song, string difficulty, string profile, string partnerDifficulty, string partnerProfile)
+        {
+            Beatmap map = From(song, difficulty, profile).Map, partner = From(song, partnerDifficulty, partnerProfile).Map;
+            return new Track(map, map.TrackId + "&" + partner.TrackId, () => song.RenderFor("", map, partner), song) { Partner = partner };
         }
 
         /// <summary>Находит трек по идентификатору из истории: с нужными сложностью и инструментом. Нет такого — null.</summary>
@@ -67,7 +76,7 @@ namespace SymphonyVR.Core
 
         /// <summary>С партией выбранного состава. Записи игрока и фрагменты для тренировки остаются прежними.</summary>
         public Track WithEnsemble(string id) =>
-            Demo == null || id == "duo" || id == "dancers" ? this : new Track(Map, AudioId + "+" + id, () => Demo.RenderFor(Map, id), Demo);
+            Demo == null || id == "duo" || id == "dancers" ? this : new Track(Map, AudioId + "+" + id, () => Partner == null ? Demo.RenderFor(Map, id) : Demo.RenderFor(id, Map, Partner), Demo) { Partner = Partner };
 
         /// <summary>Та же музыка с партией ударных: для прослушивания, показа урока и концерта без игры.</summary>
         public Track WithDrums() => new Track(Map, AudioId + "+drums/" + Map.Notes.Count, () =>

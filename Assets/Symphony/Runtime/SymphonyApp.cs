@@ -271,6 +271,7 @@ namespace SymphonyVR.Runtime
             if (current.Net) ShowPeer(time);
             RhythmEngine e = session.Engine;
             if (duo != null) Screen.ShowHud(duo.Score, 0, 1, "", Text.Format("hud.duo", duo.Players[0].Engine.Score, duo.Players[0].Engine.Combo, duo.Players[1].Engine.Score, duo.Players[1].Engine.Combo));
+            else if (current.Partner != null) Screen.ShowHud(e.Score + net.PeerScore, e.Combo, ScoreRules.Multiplier(e.Combo), Text["net.joint"], Text.Format("net.joint.parts", e.Score, net.PeerName.Length > 0 ? net.PeerName : Text["net.partner"], net.PeerScore));
             else Screen.ShowHud(e.Score, e.Combo, ScoreRules.Multiplier(e.Combo), Text.Format("hud.accuracy", e.Accuracy * 100), current.Net ? Text.Format("hud.rival", net.PeerScore) : rival == null ? "" : Text.Format("hud.rival", rival.Engine.Score));
             if (session.IsFinished && !(current.Net && WaitingForPeer())) ShowResults();
         }
@@ -316,6 +317,7 @@ namespace SymphonyVR.Runtime
             public Track Track;
             public RivalLevel Rival;
             public bool Duo;
+            public PartnerVoice Partner;                       // концерт вдвоём: партия напарника
             public bool Net;                                   // соперник на другом компьютере
             public List<BeatmapNote> Calls;                    // «Эхо»: ноты скрыты, удары программы только слышны
             public bool Listen;                                // играет программа: концерт для слушателя или показ урока
@@ -400,7 +402,8 @@ namespace SymphonyVR.Runtime
             if (current.Net)
             {
                 Performance own = current;
-                Stage.ShowRival(net.PeerOutfit, Shop.Find("drums", net.PeerKit));
+                Stage.ShowRival(net.PeerOutfit, Shop.Find("drums", net.PeerKit), PartnerProfile);
+                if (Melodic.IsMelodic(PartnerProfile)) yield return Audio.PrepareTuned(PartnerProfile, current.Track.Partner.Notes.Select(n => n.Pitch));
                 yield return WaitForPeer(own);
                 if (net == null || current != own || mode != Mode.Loading) yield break;
                 net.SetPhase(NetPhase.Playing);
@@ -485,7 +488,7 @@ namespace SymphonyVR.Runtime
                 text += "\n" + Text.Format(r.Score > other ? "results.win" : r.Score < other ? "results.lose" : "results.draw", r.Score, other);
             }
             if (duo != null) text += "\n" + DuoResult();
-            if (record) text += "\n" + Text["results.record"];
+            if (record && current.Partner == null) text += "\n" + Text["results.record"];
             string extra = current.Completed?.Invoke(r);
             if (!string.IsNullOrEmpty(extra)) text += "\n" + extra;
             // Монеты дают режимы с зачётом; проверка своей карты в редакторе и дуэт их не приносят.
@@ -496,7 +499,7 @@ namespace SymphonyVR.Runtime
             if (awards.Count > 0) text += "\n" + Text.Format(awards.Count == 1 ? "achievement.new" : "achievement.many", string.Join(", ", awards.Select(id => Text["achievement." + id])));
             Save();
             SaveReplay(r, track);
-            foreach (Advice a in Coach.Analyze(session.Engine).Take(awards.Count > 0 ? 2 : 3)) text += "\n• " + Describe(a);
+            foreach (Advice a in Coach.Analyze(session.Engine).Take(current.Partner != null ? 0 : awards.Count > 0 ? 2 : 3)) text += "\n• " + Describe(a);
             goBack = current.Exit;
             List<MenuItem> items = current.Next?.Invoke() ?? new List<MenuItem>();
             if (!current.Net) items.Add(Item("pause.restart", () => Play(current)));
